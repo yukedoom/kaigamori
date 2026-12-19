@@ -1,0 +1,2582 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>貝ヶ森中央公園 3D消火シミュレーション v2</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0d1320;
+    touch-action: none;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+    color: #f4f7fb;
+  }
+  #gameCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  /* HUD共通 */
+  .hud-panel {
+    position: fixed;
+    background: rgba(11, 17, 29, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 9px 12px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    pointer-events: auto;
+    z-index: 5;
+  }
+  #hudLeft { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); width: 252px; }
+  #hudRight { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: 204px; display: flex; flex-direction: column; gap: 7px; }
+  #hudBottom {
+    bottom: 12px; left: 50%; transform: translateX(-50%);
+    padding: 6px 13px; font-size: 11.5px; color: #dbe6f5;
+    display: flex; gap: 12px; align-items: center; white-space: nowrap;
+  }
+
+  .label-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11.5px; color: #c7d4e6; margin-bottom: 3px;
+  }
+  .big-val { font-size: 16px; font-weight: 700; color: #fff; }
+  .bar-bg {
+    width: 100%; height: 9px; border-radius: 99px;
+    background: rgba(255,255,255,0.12); overflow: hidden; margin-bottom: 7px;
+  }
+  .bar-fill { height: 100%; border-radius: 99px; transition: width 0.12s linear; }
+  #fireBar { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+  #waterBar { background: linear-gradient(90deg, #38bdf8, #0284c7); }
+  #progressBar { background: linear-gradient(90deg, #34d399, #10b981); }
+
+  .mode-badge {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    font-size: 11.5px; font-weight: 700; background: #0284c7; color: #fff;
+  }
+  .mode-badge.spray { background: #0d9488; }
+  .sub-stat { font-size: 11px; color: #cbd5e1; margin-top: 4px; display: flex; justify-content: space-between; }
+
+  #refillBanner {
+    display: none; margin-top: 5px; text-align: center;
+    font-size: 11.5px; font-weight: 700; color: #7dd3fc;
+    background: rgba(14, 165, 233, 0.22); border: 1px solid #38bdf8;
+    border-radius: 6px; padding: 3px;
+  }
+  #spreadAlert {
+    position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    padding: 7px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 700;
+    background: rgba(220, 38, 38, 0.9); border: 1px solid #fca5a5;
+    box-shadow: 0 4px 16px rgba(220, 38, 38, 0.45);
+    display: none; z-index: 8; white-space: nowrap; pointer-events: none;
+    animation: pulseAlert 1s infinite alternate;
+  }
+  @keyframes pulseAlert { from { opacity: 0.78; transform: translateX(-50%) scale(0.98); } to { opacity: 1; transform: translateX(-50%) scale(1.03); } }
+
+  #minimapWrap {
+    position: relative; width: 100%; aspect-ratio: 1 / 1;
+    border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: #1b2434;
+  }
+  #minimapCanvas { width: 100%; height: 100%; display: block; }
+  .btn-row { display: flex; gap: 5px; flex-wrap: wrap; }
+  .small-btn {
+    flex: 1 1 auto; padding: 5px 6px; font-size: 10.5px; font-weight: 600;
+    color: #eaf2ff; background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.2); border-radius: 6px;
+    cursor: pointer; transition: background 0.15s;
+  }
+  .small-btn:hover { background: rgba(255,255,255,0.24); }
+  .small-btn.active { background: #0ea5e9; border-color: #7dd3fc; }
+  .small-btn.thermo-on { background: #d97706; border-color: #fcd34d; }
+  #dataStatus { font-size: 10px; line-height: 1.4; color: #b8c8df; }
+
+  /* レティクル & ターゲット温度表示 */
+  #crosshair {
+    position: fixed; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: 26px; height: 26px; pointer-events: none;
+    display: none; z-index: 4;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255,255,255,0.88);
+    box-shadow: 0 0 4px rgba(0,0,0,0.85);
+  }
+  #crosshair::before { left: 12px; top: 0; width: 2px; height: 26px; }
+  #crosshair::after { top: 12px; left: 0; width: 26px; height: 2px; }
+  #crosshair.hit::before, #crosshair.hit::after { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+  #hitRing {
+    position: fixed; left: 50%; top: 50%;
+    transform: translate(-50%, -50%) scale(0.7);
+    width: 36px; height: 36px; border-radius: 50%;
+    border: 2px solid #7dd3fc; opacity: 0; pointer-events: none;
+    transition: opacity 0.08s, transform 0.08s; z-index: 4;
+  }
+  #hitRing.show { opacity: 0.92; transform: translate(-50%, -50%) scale(1.1); }
+  #targetInfo {
+    position: fixed; left: 50%; top: calc(50% + 26px);
+    transform: translateX(-50%);
+    background: rgba(10, 15, 25, 0.72); border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 700;
+    pointer-events: none; display: none; z-index: 4; white-space: nowrap;
+  }
+  #lockHint {
+    position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+    background: rgba(14,165,233,0.88); color: #fff; font-size: 11.5px;
+    padding: 4px 12px; border-radius: 99px; display: none; pointer-events: none; z-index: 7;
+  }
+  #thermoBadge {
+    position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%);
+    background: rgba(217, 119, 6, 0.9); color: #fff; font-size: 11.5px; font-weight: 700;
+    padding: 3px 11px; border-radius: 99px; display: none; pointer-events: none; z-index: 6;
+  }
+
+  /* スマホ操作UI */
+  #touchControls {
+    position: fixed; inset: 0; pointer-events: none; z-index: 6;
+    display: none;
+  }
+  body.touch-mode #touchControls { display: block; }
+  body.touch-mode #hudBottom { display: none; }
+  body.touch-mode #lockBtn { display: none; }
+
+  #joyZone {
+    position: fixed;
+    left: max(16px, env(safe-area-inset-left));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    width: 126px; height: 126px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    border: 2px solid rgba(255,255,255,0.28);
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #joyKnob {
+    position: absolute; left: 50%; top: 50%;
+    width: 54px; height: 54px; border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.85), rgba(148,163,184,0.65));
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    pointer-events: none;
+  }
+  #touchRightBtns {
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+    pointer-events: none;
+  }
+  .touch-action-row { display: flex; gap: 8px; pointer-events: auto; }
+  .touch-pill {
+    padding: 9px 12px; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1.5px solid rgba(255,255,255,0.3);
+    color: #fff; font-size: 12px; font-weight: 700;
+    touch-action: none;
+  }
+  .touch-pill.on { background: rgba(217, 119, 6, 0.9); border-color: #fcd34d; }
+  #touchFireBtn {
+    width: 98px; height: 98px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #38bdf8, #0369a1);
+    border: 3px solid rgba(255,255,255,0.65);
+    color: #fff; font-size: 15px; font-weight: 900;
+    box-shadow: 0 6px 20px rgba(2,132,199,0.55);
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #touchFireBtn.firing {
+    background: radial-gradient(circle at 35% 30%, #fb7185, #dc2626);
+    border-color: #fecaca;
+    box-shadow: 0 6px 22px rgba(239,68,68,0.65);
+    transform: scale(0.95);
+  }
+  #touchHint {
+    position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: 196px;
+    font-size: 10.5px; color: rgba(255,255,255,0.7); pointer-events: none;
+    background: rgba(0,0,0,0.35); padding: 2px 7px; border-radius: 6px;
+  }
+
+  /* オーバーレイ（ロード画面／スタート／クリア） */
+  .overlay {
+    position: fixed; inset: 0;
+    background: radial-gradient(circle at center, rgba(12,18,30,0.62), rgba(6,10,18,0.92));
+    display: flex; align-items: center; justify-content: center;
+    z-index: 20; padding: 14px;
+  }
+  .card {
+    width: min(560px, 95vw);
+    max-height: 92vh; overflow-y: auto;
+    background: rgba(15, 23, 38, 0.94);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 16px;
+    padding: 22px 24px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+  }
+  .card h1 { margin: 0 0 5px; font-size: 21px; color: #fff; }
+  .card .subtitle { font-size: 12px; color: #93c5fd; margin-bottom: 12px; }
+  .card p { font-size: 13px; line-height: 1.6; color: #d6e2f2; margin: 7px 0; }
+
+  .load-box {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px;
+    padding: 12px 14px; margin: 12px 0;
+  }
+  .load-bar-bg {
+    width: 100%; height: 12px; border-radius: 99px;
+    background: rgba(255,255,255,0.12); overflow: hidden; margin: 7px 0 8px;
+  }
+  #loadBarFill {
+    width: 4%; height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #38bdf8, #34d399);
+    transition: width 0.22s ease;
+  }
+  .load-items { font-size: 11.5px; color: #cbd5e1; line-height: 1.65; }
+  .load-items span.ok { color: #6ee7b7; font-weight: 700; }
+  .load-items span.warn { color: #fcd34d; font-weight: 700; }
+
+  .controls-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px;
+    background: rgba(255,255,255,0.05); border-radius: 10px;
+    padding: 10px 12px; margin: 10px 0 12px; font-size: 12px;
+  }
+  .key {
+    display: inline-block; padding: 1px 5px; border-radius: 4px;
+    background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.28);
+    font-weight: 700; font-size: 10.5px; margin-right: 4px;
+  }
+  .primary-btn {
+    width: 100%; padding: 13px; border: none; border-radius: 10px;
+    background: linear-gradient(135deg, #ef4444, #f97316);
+    color: #fff; font-size: 15.5px; font-weight: 700; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(239,68,68,0.4);
+    transition: transform 0.1s, filter 0.15s, opacity 0.2s;
+  }
+  .primary-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+  .primary-btn:disabled {
+    opacity: 0.45; cursor: not-allowed;
+    background: linear-gradient(135deg, #475569, #64748b);
+    box-shadow: none;
+  }
+  .credit { margin-top: 9px; font-size: 10.5px; color: #94a3b8; line-height: 1.45; }
+  .credit a { color: #7dd3fc; text-decoration: none; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 16px; }
+  .stat-box { background: rgba(255,255,255,0.07); border-radius: 10px; padding: 9px 10px; text-align: center; }
+  .stat-box .s-label { font-size: 11px; color: #b8c8df; }
+  .stat-box .s-val { font-size: 18px; font-weight: 700; color: #fff; margin-top: 2px; }
+  .rank { font-size: 36px; font-weight: 900; color: #fbbf24; text-shadow: 0 0 16px rgba(251,191,36,0.5); }
+
+  /* 狭い画面（スマホ）用レイアウト */
+  @media (max-width: 720px) {
+    #hudLeft { width: 176px; padding: 7px 9px; }
+    #hudRight { width: 126px; padding: 7px 8px; gap: 5px; }
+    .big-val { font-size: 14px; }
+    .label-row { font-size: 10px; }
+    .bar-bg { height: 7px; margin-bottom: 5px; }
+    .sub-stat { font-size: 9.5px; }
+    .small-btn { font-size: 9.5px; padding: 4px 4px; }
+    #dataStatus { display: none; }
+    #spreadAlert { top: auto; bottom: 138px; font-size: 11px; padding: 5px 10px; }
+    .controls-grid { grid-template-columns: 1fr; }
+    .card { padding: 18px 16px; }
+    .card h1 { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- 左上HUD -->
+<div id="hudLeft" class="hud-panel">
+  <div class="label-row">
+    <span>完全鎮火率</span>
+    <span class="big-val" id="progressText">0%</span>
+  </div>
+  <div class="bar-bg"><div id="progressBar" class="bar-fill" style="width:0%"></div></div>
+
+  <div class="label-row">
+    <span>火災熱量 / 要冷却箇所</span>
+    <span><strong id="activeHotspots">8</strong> 箇所</span>
+  </div>
+  <div class="bar-bg"><div id="fireBar" class="bar-fill" style="width:65%"></div></div>
+
+  <div class="label-row">
+    <span>消防車タンク</span>
+    <span id="waterText">1800 L</span>
+  </div>
+  <div class="bar-bg"><div id="waterBar" class="bar-fill" style="width:100%"></div></div>
+
+  <div class="label-row" style="margin-bottom:0; align-items:center;">
+    <span id="modeBadge" class="mode-badge">棒状</span>
+    <span style="font-size:11px;">経過 <strong id="timerText">00:00</strong></span>
+  </div>
+  <div class="sub-stat">
+    <span>風: 北西 3.5m/s</span>
+    <span>延焼棟: <strong id="spreadCountText">0</strong>/<span id="spreadMaxText">0</span></span>
+  </div>
+  <div id="refillBanner">消防車から給水中...</div>
+</div>
+
+<!-- 右上HUD -->
+<div id="hudRight" class="hud-panel">
+  <div id="minimapWrap"><canvas id="minimapCanvas" width="182" height="182"></canvas></div>
+  <div class="btn-row">
+    <button id="mapToggleBtn" class="small-btn">地図 (M)</button>
+    <button id="thermoBtn" class="small-btn">サーモ (T)</button>
+  </div>
+  <div class="btn-row">
+    <button id="soundBtn" class="small-btn active">音:ON</button>
+    <button id="sirenBtn" class="small-btn">サイレン</button>
+    <button id="touchModeBtn" class="small-btn">タッチUI</button>
+    <button id="lockBtn" class="small-btn">FPS</button>
+  </div>
+  <div id="dataStatus">初期化中...</div>
+</div>
+
+<!-- 延焼アラート -->
+<div id="spreadAlert">⚠️ 隣家へ延焼中！</div>
+
+<!-- PC下部ヒント -->
+<div id="hudBottom" class="hud-panel">
+  <span><span class="key">WASD</span>移動</span>
+  <span><span class="key">Shift</span>走る</span>
+  <span><span class="key">ドラッグ / マウス</span>照準</span>
+  <span><span class="key">左クリック / Space</span>放水</span>
+  <span><span class="key">Q / ホイール</span>棒状⇄噴霧</span>
+  <span><span class="key">T</span>サーモ</span>
+  <span><span class="key">M</span>地図</span>
+</div>
+
+<!-- スマホ用マルチタッチ操作 -->
+<div id="touchControls">
+  <div id="joyZone"><div id="joyKnob"></div></div>
+  <div id="touchHint">右側スワイプで視点</div>
+  <div id="touchRightBtns">
+    <div class="touch-action-row">
+      <button id="touchModeSwitchBtn" class="touch-pill">棒状⇄噴霧</button>
+      <button id="touchHoldBtn" class="touch-pill">放水固定</button>
+    </div>
+    <button id="touchFireBtn">放水</button>
+  </div>
+</div>
+
+<div id="crosshair"></div>
+<div id="hitRing"></div>
+<div id="targetInfo"></div>
+<div id="lockHint">ESCで視点ロック解除</div>
+<div id="thermoBadge">サーモグラフィ表示中（赤〜白＝高温）</div>
+
+<!-- スタート＆ローディング画面 -->
+<div id="startOverlay" class="overlay">
+  <div class="card">
+    <h1>貝ヶ森中央公園 3D消火シミュレーション v2</h1>
+    <div class="subtitle">仙台市青葉区貝ヶ森（38.2829°N, 140.8428°E）｜実地形・延焼対応</div>
+
+    <div class="load-box">
+      <div class="label-row" style="margin-bottom:2px;">
+        <span id="loadSummary" style="font-weight:700; color:#fff;">地形・周辺建物を読み込み中...</span>
+        <span id="loadPercent" style="font-weight:700; color:#38bdf8;">0%</span>
+      </div>
+      <div class="load-bar-bg"><div id="loadBarFill"></div></div>
+      <div class="load-items">
+        <div id="loadDemLine">・標高データ（国土地理院 DEM）: 待機中...</div>
+        <div id="loadMapLine">・空中写真／標準地図タイル: 待機中...</div>
+        <div id="loadOsmLine">・周辺建物・公園の池（OSM）: 待機中...</div>
+      </div>
+    </div>
+
+    <p style="font-size:12.5px;">
+      火の粉と輻射熱で<strong>周囲の隣家にも燃え広がります</strong>。炎が消えても内部が260℃以上だと<strong>再燃</strong>するため、<strong>サーモグラフィ（T）</strong>や白煙を確認しながら150℃以下までしっかり冷却してください。
+    </p>
+    <div class="controls-grid">
+      <div><span class="key">PC</span>WASD移動 / マウス照準 / 左クリック or Space放水</div>
+      <div><span class="key">スマホ</span>左下スティック移動 / 右側スワイプ照準 / 放水ボタン</div>
+      <div><span class="key">Q / ホイール</span>棒状（遠距離・急冷）⇄ 噴霧（広範囲・遮熱）</div>
+      <div><span class="key">T / M</span>サーモグラフィ / 空中写真⇄標準地図</div>
+    </div>
+    <button id="startBtn" class="primary-btn" disabled>すべてのデータ読込完了を待っています...</button>
+    <div class="credit">
+      ※実在の個人宅・実際の被災状況ではなく、防災・消火体験用の架空シミュレーションです。<br>
+      出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル）</a> ／ 建物・池：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors
+    </div>
+  </div>
+</div>
+
+<!-- クリア画面 -->
+<div id="clearOverlay" class="overlay" style="display:none;">
+  <div class="card" style="text-align:center;">
+    <div style="font-size:12.5px; color:#6ee7b7; font-weight:700; letter-spacing:0.12em;">MISSION COMPLETE</div>
+    <h1 style="margin-top:4px;">完全鎮火！</h1>
+    <div class="rank" id="rankText">S</div>
+    <div class="stats-grid">
+      <div class="stat-box"><div class="s-label">鎮火タイム</div><div class="s-val" id="resTime">00:00</div></div>
+      <div class="stat-box"><div class="s-label">使用水量</div><div class="s-val" id="resWater">0 L</div></div>
+      <div class="stat-box"><div class="s-label">延焼した隣家</div><div class="s-val" id="resSpread">0 棟</div></div>
+      <div class="stat-box"><div class="s-label">給水回数</div><div class="s-val" id="resRefills">0 回</div></div>
+    </div>
+    <div class="btn-row" style="gap:10px;">
+      <button id="roamBtn" class="small-btn" style="padding:12px; font-size:13.5px;">現場を見渡す</button>
+      <button id="retryBtn" class="primary-btn" style="flex:1.4; padding:12px; font-size:15px;">もう一度挑戦</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script>
+(() => {
+  // =========================================================
+  // 1. 地理・基本定数（仙台市青葉区・貝ヶ森中央公園）
+  // =========================================================
+  const CENTER_LAT = 38.2829;
+  const CENTER_LON = 140.8428;
+  const MAP_ZOOM = 17;
+  const TILE_GRID_RADIUS = 1; // 3x3 ≒ 720m × 720m
+  const EARTH_CIRCUM = 40075016.686;
+  const COS_LAT = Math.cos(CENTER_LAT * Math.PI / 180);
+  const METERS_PER_TILE_17 = EARTH_CIRCUM * COS_LAT / Math.pow(2, MAP_ZOOM);
+  const TERRAIN_SIZE = METERS_PER_TILE_17 * (TILE_GRID_RADIUS * 2 + 1);
+  const TERRAIN_SEGMENTS = 128;
+  const PLAY_RADIUS = 150;
+  const TANK_MAX_LITERS = 1800;
+
+  // 風ベクトル（北西の風：東=+X, 南=+Z へ流れる）
+  const WIND_DIR = new THREE.Vector3(0.76, 0, 0.65).normalize();
+  const WIND_SPEED = 3.5;
+
+  // 温度定数
+  const TEMP_AMBIENT = 22;
+  const TEMP_IGNITE = 260;   // 炎が出る／再燃しきい値
+  const TEMP_SAFE = 150;     // 完全冷却しきい値
+
+  const isAutoTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 820;
+  if (isAutoTouch) document.body.classList.add("touch-mode");
+
+  function latLonToTileFloat(lat, lon, z) {
+    const n = Math.pow(2, z);
+    const x = ((lon + 180) / 360) * n;
+    const rad = lat * Math.PI / 180;
+    const y = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
+    return { x, y };
+  }
+  function tileFloatToLatLon(tx, ty, z) {
+    const n = Math.pow(2, z);
+    const lon = (tx / n) * 360 - 180;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * ty / n))) * 180 / Math.PI;
+    return { lat, lon };
+  }
+  const centerTile17 = latLonToTileFloat(CENTER_LAT, CENTER_LON, MAP_ZOOM);
+  const baseTileX17 = Math.floor(centerTile17.x) - TILE_GRID_RADIUS;
+  const baseTileY17 = Math.floor(centerTile17.y) - TILE_GRID_RADIUS;
+  const tileOriginWorldX = (baseTileX17 - centerTile17.x) * METERS_PER_TILE_17;
+  const tileOriginWorldZ = (baseTileY17 - centerTile17.y) * METERS_PER_TILE_17;
+
+  function worldToLatLon(wx, wz) {
+    return tileFloatToLatLon(centerTile17.x + wx / METERS_PER_TILE_17, centerTile17.y + wz / METERS_PER_TILE_17, MAP_ZOOM);
+  }
+  function latLonToWorld(lat, lon) {
+    const t = latLonToTileFloat(lat, lon, MAP_ZOOM);
+    return { x: (t.x - centerTile17.x) * METERS_PER_TILE_17, z: (t.y - centerTile17.y) * METERS_PER_TILE_17 };
+  }
+
+  let HOUSE_POS = { x: 26, z: 18 };
+  const HOUSE_YAW = -0.35;
+  const SITE_RADIUS_FLAT = 14.0;
+  const SITE_RADIUS_BLEND = 27.0;
+  let siteBaseY = 0;
+
+  const TRUCK_OFFSET_LOCAL = { x: -12.2, z: 12.6 };
+  let TRUCK_POS = { x: 0, z: 0 };
+  function computeTruckPos() {
+    const c = Math.cos(HOUSE_YAW), s = Math.sin(HOUSE_YAW);
+    TRUCK_POS.x = HOUSE_POS.x + TRUCK_OFFSET_LOCAL.x * c - TRUCK_OFFSET_LOCAL.z * s;
+    TRUCK_POS.z = HOUSE_POS.z + TRUCK_OFFSET_LOCAL.x * s + TRUCK_OFFSET_LOCAL.z * c;
+  }
+  computeTruckPos();
+
+  // ロード進捗管理
+  const loadProgress = { dem: 0, map: 0, osm: 0, ready: false };
+  function updateLoadUI() {
+    const total = Math.round(loadProgress.dem * 0.25 + loadProgress.map * 0.35 + loadProgress.osm * 0.40);
+    document.getElementById("loadBarFill").style.width = `${Math.max(4, total)}%`;
+    document.getElementById("loadPercent").textContent = `${total}%`;
+    document.getElementById("dataStatus").innerHTML =
+      `${document.getElementById("loadDemLine").textContent.replace("・","")}<br>` +
+      `${document.getElementById("loadMapLine").textContent.replace("・","")}<br>` +
+      `${document.getElementById("loadOsmLine").textContent.replace("・","")}`;
+  }
+  function markAllReady() {
+    loadProgress.ready = true;
+    document.getElementById("loadBarFill").style.width = "100%";
+    document.getElementById("loadPercent").textContent = "100%";
+    document.getElementById("loadSummary").textContent = "すべての地形・建物の準備が完了しました！";
+    const btn = document.getElementById("startBtn");
+    btn.disabled = false;
+    btn.textContent = "出動・消火開始";
+    updateLoadUI();
+  }
+
+  // =========================================================
+  // 2. Canvas プロシージャル・リアルテクスチャ生成
+  // =========================================================
+  function createSidingTextures() {
+    const w = 512, h = 512;
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    const b = document.createElement("canvas"); b.width = w; b.height = h;
+    const bctx = b.getContext("2d");
+
+    ctx.fillStyle = "#dfd2bf"; ctx.fillRect(0, 0, w, h);
+    bctx.fillStyle = "#808080"; bctx.fillRect(0, 0, w, h);
+
+    // 横張りサイディングの陰影・微細ノイズ
+    const plankH = 24;
+    for (let y = 0; y < h; y += plankH) {
+      const shade = 212 + Math.floor(Math.random() * 14);
+      ctx.fillStyle = `rgb(${shade}, ${shade - 13}, ${shade - 29})`;
+      ctx.fillRect(0, y, w, plankH - 2);
+      ctx.fillStyle = "rgba(70,58,45,0.28)";
+      ctx.fillRect(0, y + plankH - 2, w, 2);
+
+      bctx.fillStyle = "#b0b0b0"; bctx.fillRect(0, y, w, plankH - 3);
+      bctx.fillStyle = "#303030"; bctx.fillRect(0, y + plankH - 3, w, 3);
+    }
+    // 縦目地
+    ctx.fillStyle = "rgba(65,55,44,0.16)";
+    bctx.fillStyle = "#484848";
+    for (let x = 0; x < w; x += 128) {
+      ctx.fillRect(x, 0, 2, h);
+      bctx.fillRect(x, 0, 2, h);
+    }
+    // 細かな汚れ粒
+    for (let i = 0; i < 2400; i++) {
+      const x = Math.random() * w, y = Math.random() * h;
+      ctx.fillStyle = Math.random() > 0.5 ? "rgba(80,70,55,0.06)" : "rgba(255,255,255,0.05)";
+      ctx.fillRect(x, y, 3, 2);
+    }
+    const map = new THREE.CanvasTexture(c);
+    const bump = new THREE.CanvasTexture(b);
+    map.wrapS = map.wrapT = bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+    map.encoding = THREE.sRGBEncoding;
+    map.repeat.set(2, 1.4); bump.repeat.set(2, 1.4);
+    return { map, bump };
+  }
+
+  function createRoofTextures() {
+    const w = 512, h = 512;
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    const b = document.createElement("canvas"); b.width = w; b.height = h;
+    const bctx = b.getContext("2d");
+
+    ctx.fillStyle = "#2b3340"; ctx.fillRect(0, 0, w, h);
+    bctx.fillStyle = "#707070"; bctx.fillRect(0, 0, w, h);
+
+    const rowH = 26, tileW = 42;
+    for (let r = 0; r < h / rowH + 1; r++) {
+      const y = r * rowH;
+      const offset = (r % 2) * (tileW / 2);
+      for (let x = -tileW; x < w + tileW; x += tileW) {
+        const v = 38 + Math.floor(Math.random() * 20);
+        ctx.fillStyle = `rgb(${v}, ${v + 8}, ${v + 18})`;
+        ctx.fillRect(x + offset + 1, y + 1, tileW - 2, rowH - 3);
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+        ctx.fillRect(x + offset, y + rowH - 2, tileW, 2);
+
+        bctx.fillStyle = "#c0c0c0"; bctx.fillRect(x + offset + 2, y + 2, tileW - 4, rowH - 5);
+        bctx.fillStyle = "#202020"; bctx.fillRect(x + offset, y + rowH - 3, tileW, 3);
+      }
+    }
+    const map = new THREE.CanvasTexture(c);
+    const bump = new THREE.CanvasTexture(b);
+    map.wrapS = map.wrapT = bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+    map.encoding = THREE.sRGBEncoding;
+    map.repeat.set(0.32, 0.32); bump.repeat.set(0.32, 0.32);
+    return { map, bump };
+  }
+
+  function createConcreteTexture(baseRgb, repeatX = 2, repeatY = 2) {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = baseRgb; ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 3200; i++) {
+      const v = Math.random() > 0.5 ? 255 : 20;
+      ctx.fillStyle = `rgba(${v},${v},${v},${Math.random() * 0.08})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 3, 2 + Math.random() * 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.encoding = THREE.sRGBEncoding;
+    tex.repeat.set(repeatX, repeatY);
+    return tex;
+  }
+
+  function createBlockFenceTexture() {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 128;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#8a857c"; ctx.fillRect(0, 0, 256, 128);
+    for (let r = 0; r < 4; r++) {
+      const y = r * 32;
+      const off = (r % 2) * 32;
+      for (let x = -32; x < 288; x += 64) {
+        const g = 124 + Math.floor(Math.random() * 24);
+        ctx.fillStyle = `rgb(${g}, ${g - 4}, ${g - 11})`;
+        ctx.fillRect(x + off + 2, y + 2, 60, 28);
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.encoding = THREE.sRGBEncoding;
+    tex.repeat.set(1.8, 1);
+    return tex;
+  }
+
+  function createSootTexture() {
+    const c = document.createElement("canvas"); c.width = 128; c.height = 160;
+    const ctx = c.getContext("2d");
+    const g = ctx.createRadialGradient(64, 130, 8, 64, 72, 76);
+    g.addColorStop(0, "rgba(10,8,6,0.92)");
+    g.addColorStop(0.55, "rgba(18,15,12,0.55)");
+    g.addColorStop(1, "rgba(20,16,12,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 160);
+    const tex = new THREE.CanvasTexture(c);
+    return tex;
+  }
+
+  // 周囲の建物用の窓・階数付き外壁テクスチャ（複数バリエーション）
+  function createNeighborWallTexture(wallHex, seed) {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = wallHex; ctx.fillRect(0, 0, 256, 256);
+
+    // 微細なサイディング陰影
+    for (let y = 0; y < 256; y += 8) {
+      ctx.fillStyle = "rgba(0,0,0,0.045)";
+      ctx.fillRect(0, y, 256, 1);
+    }
+    // 階ごとの水平帯
+    for (const fy of [0, 126]) {
+      ctx.fillStyle = "rgba(40,44,52,0.22)";
+      ctx.fillRect(0, fy, 256, 5);
+    }
+
+    let s = seed * 9973 + 17;
+    const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+
+    // 3列×2階の窓
+    const cols = 3, rows = 2;
+    const cw = 256 / cols, rh = 128;
+    for (let r = 0; r < rows; r++) {
+      for (let col = 0; col < cols; col++) {
+        if (rnd() < 0.14) continue;
+        const ww = 42, wh = 44;
+        const wx = col * cw + (cw - ww) / 2;
+        const wy = r * rh + 38;
+        ctx.fillStyle = "#333944";
+        ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+        const lit = rnd() < 0.34;
+        if (lit) {
+          const g = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+          g.addColorStop(0, "#ffe4a8");
+          g.addColorStop(1, "#e8a855");
+          ctx.fillStyle = g;
+        } else {
+          ctx.fillStyle = "#1d293a";
+        }
+        ctx.fillRect(wx, wy, ww, wh);
+        ctx.fillStyle = "rgba(35,40,48,0.85)";
+        ctx.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+        ctx.fillStyle = "rgba(0,0,0,0.26)";
+        ctx.fillRect(wx - 3, wy + wh + 3, ww + 6, 4);
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.encoding = THREE.sRGBEncoding;
+    tex.repeat.set(0.11, 0.14);
+    return tex;
+  }
+
+  // =========================================================
+  // 3. Three.js シーン & ライティング
+  // =========================================================
+  const canvas = document.getElementById("gameCanvas");
+  const minimapCanvas = document.getElementById("minimapCanvas");
+  const mctx = minimapCanvas.getContext("2d");
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1f2a40);
+  const normalFogColor = new THREE.Color(0x2d3648);
+  const thermoFogColor = new THREE.Color(0x060b1c);
+  scene.fog = new THREE.FogExp2(normalFogColor.getHex(), 0.0028);
+
+  const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 1400);
+
+  // 空ドーム
+  const skyUniforms = {
+    topColor: { value: new THREE.Color(0x0f2140) },
+    midColor: { value: new THREE.Color(0x3a4f74) },
+    horizonColor: { value: new THREE.Color(0xd17b55) },
+  };
+  scene.add(new THREE.Mesh(
+    new THREE.SphereGeometry(950, 32, 20),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, uniforms: skyUniforms,
+      vertexShader: `varying vec3 vW; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `uniform vec3 topColor,midColor,horizonColor; varying vec3 vW;
+        void main(){ float h=clamp(normalize(vW).y,0.0,1.0);
+          vec3 col=mix(horizonColor,midColor,smoothstep(0.0,0.24,h));
+          col=mix(col,topColor,smoothstep(0.22,0.85,h)); gl_FragColor=vec4(col,1.0); }`
+    })
+  ));
+
+  const hemiLight = new THREE.HemisphereLight(0xaec8f0, 0x3b352c, 0.94);
+  scene.add(hemiLight);
+  const sunLight = new THREE.DirectionalLight(0xffd0a1, 1.32);
+  sunLight.position.set(-140, 96, -110);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 20; sunLight.shadow.camera.far = 420;
+  sunLight.shadow.camera.left = -110; sunLight.shadow.camera.right = 110;
+  sunLight.shadow.camera.top = 110; sunLight.shadow.camera.bottom = -110;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  const firePointLight = new THREE.PointLight(0xff6b22, 3.2, 68, 1.4);
+  scene.add(firePointLight);
+  const spreadPointLight = new THREE.PointLight(0xff4d11, 0, 52, 1.4);
+  scene.add(spreadPointLight);
+  const sirenLight = new THREE.PointLight(0xff1a1a, 2.0, 28, 1.8);
+  scene.add(sirenLight);
+
+  // =========================================================
+  // 4. 地形データ（国土地理院 DEM + 空中写真 / 標準地図）
+  // =========================================================
+  const demCache = new Map();
+  let demLoadedMode = "procedural";
+  let demReferenceElev = 130;
+
+  function proceduralHeight(wx, wz) {
+    const r = Math.hypot(wx, wz);
+    return Math.sin(wx * 0.015) * 4.2 + Math.cos(wz * 0.013) * 3.8 + Math.max(0, (r - 45) * 0.042);
+  }
+  function sampleDemAtLatLon(lat, lon) {
+    for (const src of [{ key: "dem5a", z: 15 }, { key: "dem5b", z: 15 }, { key: "dem", z: 14 }]) {
+      const t = latLonToTileFloat(lat, lon, src.z);
+      const tx = Math.floor(t.x), ty = Math.floor(t.y);
+      const data = demCache.get(`${src.key}/${src.z}/${tx}/${ty}`);
+      if (!data) continue;
+      const fx = (t.x - tx) * 255, fy = (t.y - ty) * 255;
+      const x0 = Math.max(0, Math.min(255, Math.floor(fx)));
+      const y0 = Math.max(0, Math.min(255, Math.floor(fy)));
+      const x1 = Math.min(255, x0 + 1), y1 = Math.min(255, y0 + 1);
+      const v00 = data[y0 * 256 + x0], v10 = data[y0 * 256 + x1];
+      const v01 = data[y1 * 256 + x0], v11 = data[y1 * 256 + x1];
+      if (isNaN(v00) || isNaN(v10) || isNaN(v01) || isNaN(v11)) continue;
+      const sx = fx - x0, sy = fy - y0;
+      return (v00 + (v10 - v00) * sx) + ((v01 + (v11 - v01) * sx) - (v00 + (v10 - v00) * sx)) * sy;
+    }
+    return null;
+  }
+  function getRawTerrainHeight(wx, wz) {
+    if (demLoadedMode !== "procedural") {
+      const { lat, lon } = worldToLatLon(wx, wz);
+      const h = sampleDemAtLatLon(lat, lon);
+      if (h !== null) return h - demReferenceElev;
+    }
+    return proceduralHeight(wx, wz);
+  }
+  function getTerrainHeight(wx, wz) {
+    const raw = getRawTerrainHeight(wx, wz);
+    const d = Math.hypot(wx - HOUSE_POS.x, wz - HOUSE_POS.z);
+    if (d <= SITE_RADIUS_FLAT) return siteBaseY;
+    if (d < SITE_RADIUS_BLEND) {
+      const t = (d - SITE_RADIUS_FLAT) / (SITE_RADIUS_BLEND - SITE_RADIUS_FLAT);
+      return siteBaseY + (raw - siteBaseY) * (t * t * (3 - 2 * t));
+    }
+    return raw;
+  }
+
+  const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
+  terrainGeo.rotateX(-Math.PI / 2);
+
+  const photoCanvas = document.createElement("canvas"); photoCanvas.width = 768; photoCanvas.height = 768;
+  const stdMapCanvas = document.createElement("canvas"); stdMapCanvas.width = 768; stdMapCanvas.height = 768;
+  function drawFallbackMap(cv, style) {
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = style === "photo" ? "#3b5239" : "#d9dfd5";
+    ctx.fillRect(0, 0, 768, 768);
+    ctx.fillStyle = style === "photo" ? "#4a6f40" : "#b9dbaf";
+    ctx.beginPath(); ctx.arc(384, 384, 118, 0, Math.PI * 2); ctx.fill();
+  }
+  drawFallbackMap(photoCanvas, "photo");
+  drawFallbackMap(stdMapCanvas, "std");
+
+  const photoTex = new THREE.CanvasTexture(photoCanvas);
+  const stdMapTex = new THREE.CanvasTexture(stdMapCanvas);
+  photoTex.encoding = stdMapTex.encoding = THREE.sRGBEncoding;
+  photoTex.anisotropy = stdMapTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  let activeMapMode = "photo";
+  const terrainMat = new THREE.MeshStandardMaterial({ map: photoTex, roughness: 0.94, metalness: 0.02 });
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  terrainMesh.position.set(tileOriginWorldX + TERRAIN_SIZE / 2, 0, tileOriginWorldZ + TERRAIN_SIZE / 2);
+  scene.add(terrainMesh);
+
+  function rebuildTerrainGeometry() {
+    siteBaseY = getRawTerrainHeight(HOUSE_POS.x, HOUSE_POS.z);
+    const pos = terrainGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + terrainMesh.position.x;
+      const wz = pos.getZ(i) + terrainMesh.position.z;
+      pos.setY(i, getTerrainHeight(wx, wz));
+    }
+    pos.needsUpdate = true;
+    terrainGeo.computeVertexNormals();
+    placeSiteObjectsOnTerrain();
+    repositionOsmObjects();
+  }
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchDemTile(srcKey, z, tx, ty) {
+    const key = `${srcKey}/${z}/${tx}/${ty}`;
+    if (demCache.has(key)) return demCache.get(key);
+    try {
+      const res = await fetchWithTimeout(`https://cyberjapandata.gsi.go.jp/xyz/${srcKey}/${z}/${tx}/${ty}.txt`, {}, 6500);
+      if (!res.ok) { demCache.set(key, null); return null; }
+      const rows = (await res.text()).trim().split("\n");
+      if (rows.length < 256) { demCache.set(key, null); return null; }
+      const arr = new Float32Array(256 * 256);
+      for (let r = 0; r < 256; r++) {
+        const cols = rows[r].split(",");
+        for (let c = 0; c < 256; c++) {
+          const v = cols[c];
+          arr[r * 256 + c] = (v === "e" || !v) ? NaN : parseFloat(v);
+        }
+      }
+      demCache.set(key, arr);
+      return arr;
+    } catch {
+      demCache.set(key, null); return null;
+    }
+  }
+
+  async function loadAllDem() {
+    const nw = worldToLatLon(-TERRAIN_SIZE / 2, -TERRAIN_SIZE / 2);
+    const se = worldToLatLon(TERRAIN_SIZE / 2, TERRAIN_SIZE / 2);
+    let hitLabel = null;
+    const sources = [
+      { key: "dem5a", z: 15, label: "DEM5A(5m)" },
+      { key: "dem5b", z: 15, label: "DEM5B(5m)" },
+      { key: "dem",   z: 14, label: "DEM10B(10m)" }
+    ];
+    for (let si = 0; si < sources.length; si++) {
+      const src = sources[si];
+      const tNW = latLonToTileFloat(nw.lat, nw.lon, src.z);
+      const tSE = latLonToTileFloat(se.lat, se.lon, src.z);
+      const tasks = [];
+      for (let y = Math.floor(tNW.y); y <= Math.floor(tSE.y); y++) {
+        for (let x = Math.floor(tNW.x); x <= Math.floor(tSE.x); x++) {
+          tasks.push(fetchDemTile(src.key, src.z, x, y));
+        }
+      }
+      const results = await Promise.all(tasks);
+      if (results.some(Boolean) && !hitLabel) {
+        hitLabel = src.label;
+        demLoadedMode = src.key;
+      }
+      loadProgress.dem = Math.min(100, Math.round(((si + 1) / sources.length) * 100));
+      updateLoadUI();
+    }
+    const line = document.getElementById("loadDemLine");
+    if (hitLabel) {
+      const ref = sampleDemAtLatLon(CENTER_LAT, CENTER_LON);
+      if (ref !== null) demReferenceElev = ref;
+      line.innerHTML = `・標高データ（国土地理院 ${hitLabel}）: <span class="ok">完了</span>`;
+    } else {
+      line.innerHTML = `・標高データ: <span class="warn">簡易地形で代替</span>`;
+    }
+    loadProgress.dem = 100;
+    rebuildTerrainGeometry();
+    updateLoadUI();
+  }
+
+  function loadImageTile(url) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      const tm = setTimeout(() => { img.src = ""; resolve(null); }, 7500);
+      img.onload = () => { clearTimeout(tm); resolve(img); };
+      img.onerror = () => { clearTimeout(tm); resolve(null); };
+      img.src = url;
+    });
+  }
+
+  async function loadAllMapTiles() {
+    let done = 0;
+    const total = 18;
+    const fetchLayer = async (layer, cv, tex) => {
+      const ctx = cv.getContext("2d");
+      const ext = layer === "seamlessphoto" ? "jpg" : "png";
+      let ok = 0;
+      const tasks = [];
+      for (let dy = 0; dy < 3; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const url = `https://cyberjapandata.gsi.go.jp/xyz/${layer}/${MAP_ZOOM}/${baseTileX17 + dx}/${baseTileY17 + dy}.${ext}`;
+          tasks.push(loadImageTile(url).then((img) => {
+            if (img) { ctx.drawImage(img, dx * 256, dy * 256, 256, 256); ok++; }
+            done++;
+            loadProgress.map = Math.round((done / total) * 100);
+            updateLoadUI();
+          }));
+        }
+      }
+      await Promise.all(tasks);
+      tex.needsUpdate = true;
+      return ok;
+    };
+    const [photoOk, stdOk] = await Promise.all([
+      fetchLayer("seamlessphoto", photoCanvas, photoTex),
+      fetchLayer("std", stdMapCanvas, stdMapTex)
+    ]);
+    const line = document.getElementById("loadMapLine");
+    if (photoOk > 0 || stdOk > 0) {
+      line.innerHTML = `・地図タイル（国土地理院 航空${photoOk}/9・標準${stdOk}/9）: <span class="ok">完了</span>`;
+      if (photoOk === 0 && stdOk > 0) {
+        activeMapMode = "std"; terrainMat.map = stdMapTex; terrainMat.needsUpdate = true;
+      }
+    } else {
+      line.innerHTML = `・地図タイル: <span class="warn">簡易背景で代替</span>`;
+    }
+    loadProgress.map = 100;
+    updateLoadUI();
+  }
+
+  // =========================================================
+  // 5. 周辺建物・池（OSM + キャッシュ + 高速切替 + リッチ外観 + 延焼対象）
+  // =========================================================
+  const osmGroup = new THREE.Group();
+  scene.add(osmGroup);
+  const osmBuildings = [];
+  const osmWaters = [];
+  const osmTrees = [];
+  const spreadBuildings = [];
+  const OSM_CACHE_KEY = "kaigamori_osm_cache_v2";
+
+  const neighborWallColors = ["#d6cfc4", "#c5beb2", "#dfd8cc", "#bcc2cb", "#cfc0ae", "#a7b1be", "#d8ccc0"];
+  const neighborWallMats = neighborWallColors.map((hex, i) =>
+    new THREE.MeshStandardMaterial({
+      map: createNeighborWallTexture(hex, i + 1),
+      roughness: 0.86,
+      metalness: 0.04
+    })
+  );
+  const sharedRoofTex = createRoofTextures();
+  const sharedRoofMat = new THREE.MeshStandardMaterial({
+    map: sharedRoofTex.map, bumpMap: sharedRoofTex.bump, bumpScale: 0.14,
+    roughness: 0.78, color: 0xffffff
+  });
+
+  function pointInPoly(px, pz, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, zi = poly[i].z, xj = poly[j].x, zj = poly[j].z;
+      if (((zi > pz) !== (zj > pz)) && (px < (xj - xi) * (pz - zi) / ((zj - zi) || 1e-6) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function buildFallbackOsmData() {
+    const buildings = [];
+    const layout = [
+      { dx: 18, dz: 6, w: 9.5, d: 8, h: 6.4 },
+      { dx: 15, dz: 19, w: 10, d: 8.5, h: 6.8 },
+      { dx: 4, dz: -18, w: 9.2, d: 7.5, h: 6.2 },
+      { dx: -18, dz: -14, w: 9.8, d: 8.4, h: 6.5 },
+      { dx: 35, dz: -4, w: 11, d: 9, h: 7.2 },
+      { dx: 34, dz: 18, w: 10, d: 8, h: 6.5 },
+      { dx: 22, dz: -24, w: 12, d: 8.5, h: 7.5 },
+      { dx: -26, dz: 12, w: 10.5, d: 9, h: 6.6 },
+      { dx: -38, dz: -16, w: 11, d: 8, h: 7.0 },
+      { dx: 10, dz: 36, w: 12, d: 8.5, h: 6.4 },
+      { dx: -14, dz: 34, w: 9.5, d: 8, h: 6.2 },
+      { dx: 48, dz: -22, w: 13, d: 9.5, h: 8.4 },
+      { dx: -44, dz: 28, w: 12, d: 9, h: 6.8 },
+      { dx: 52, dz: 30, w: 11, d: 8.5, h: 6.5 },
+      { dx: -18, dz: -42, w: 12, d: 9, h: 7.0 },
+      { dx: 20, dz: -48, w: 11, d: 8.5, h: 6.4 },
+    ];
+    for (const b of layout) {
+      const cx = HOUSE_POS.x + b.dx, cz = HOUSE_POS.z + b.dz;
+      const hw = b.w / 2, hd = b.d / 2;
+      buildings.push({
+        poly: [
+          { x: cx - hw, z: cz - hd }, { x: cx + hw, z: cz - hd },
+          { x: cx + hw, z: cz + hd }, { x: cx - hw, z: cz + hd }, { x: cx - hw, z: cz - hd }
+        ],
+        h: b.h
+      });
+    }
+    return { waters: [], buildings, fallback: true };
+  }
+
+  function parseOsmJson(json) {
+    const nodes = new Map();
+    for (const el of json.elements) if (el.type === "node") nodes.set(el.id, el);
+    const waters = [];
+    const buildings = [];
+    for (const el of json.elements) {
+      if (el.type !== "way" || !el.tags || !el.nodes) continue;
+      const poly = [];
+      for (const nid of el.nodes) {
+        const n = nodes.get(nid);
+        if (n) poly.push(latLonToWorld(n.lat, n.lon));
+      }
+      if (poly.length < 4) continue;
+      if (el.tags.natural === "water") {
+        waters.push(poly);
+      } else if (el.tags.building) {
+        const levels = parseFloat(el.tags["building:levels"]);
+        const rawH = parseFloat(el.tags.height);
+        const h = !isNaN(rawH) ? Math.min(22, Math.max(4.5, rawH))
+          : (!isNaN(levels) ? Math.min(22, Math.max(4.5, levels * 3.1)) : 6.0 + (buildings.length % 3) * 1.15);
+        buildings.push({ poly, h });
+      }
+    }
+    return { waters, buildings, fallback: false };
+  }
+
+  async function loadOsmEnvironment() {
+    const osmLine = document.getElementById("loadOsmLine");
+    let data = null;
+
+    // 1. localStorage キャッシュ確認（2回目以降は即座に完了）
+    try {
+      const cached = localStorage.getItem(OSM_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && Array.isArray(parsed.buildings) && parsed.buildings.length > 5) {
+          data = parsed;
+          osmLine.innerHTML = `・周辺建物（キャッシュ済 ${data.buildings.length}棟）: <span class="ok">完了</span>`;
+          loadProgress.osm = 90;
+          updateLoadUI();
+        }
+      }
+    } catch {}
+
+    // 2. 複数Overpassミラーへタイムアウト付き接続
+    if (!data) {
+      const query = `[out:json][timeout:10];(way["building"](around:250,${CENTER_LAT},${CENTER_LON});way["natural"="water"](around:250,${CENTER_LAT},${CENTER_LON}););out body;>;out skel qt;`;
+      const endpoints = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter"
+      ];
+      for (let i = 0; i < endpoints.length; i++) {
+        osmLine.textContent = `・周辺建物・池（OSMサーバー${i + 1}/${endpoints.length}）: 接続中...`;
+        loadProgress.osm = 15 + i * 22;
+        updateLoadUI();
+        try {
+          const res = await fetchWithTimeout(endpoints[i], {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+            body: "data=" + encodeURIComponent(query)
+          }, 7500);
+          if (!res.ok) continue;
+          const json = await res.json();
+          if (json && json.elements) {
+            const parsed = parseOsmJson(json);
+            if (parsed.buildings.length > 0) {
+              data = parsed;
+              try { localStorage.setItem(OSM_CACHE_KEY, JSON.stringify(data)); } catch {}
+              break;
+            }
+          }
+        } catch { /* 次のミラーへ */ }
+      }
+    }
+
+    if (!data) {
+      data = buildFallbackOsmData();
+      osmLine.innerHTML = `・周辺建物: <span class="warn">仮住宅街${data.buildings.length}棟で生成</span>`;
+    } else if (!osmLine.innerHTML.includes("完了")) {
+      osmLine.innerHTML = `・周辺建物・池（OSM ${data.buildings.length}棟 / 池${data.waters.length}）: <span class="ok">完了</span>`;
+    }
+
+    applyOsmData(data);
+    loadProgress.osm = 100;
+    rebuildTerrainGeometry();
+    updateLoadUI();
+  }
+
+  function applyOsmData(data) {
+    const waterPolys = data.waters || [];
+    if (waterPolys.some(p => pointInPoly(HOUSE_POS.x, HOUSE_POS.z, p))) {
+      for (const cand of [
+        { x: 42, z: 24 }, { x: -38, z: 22 }, { x: 42, z: -30 }, { x: -42, z: -26 }, { x: 0, z: 48 }
+      ]) {
+        if (!waterPolys.some(p => pointInPoly(cand.x, cand.z, p))) {
+          HOUSE_POS = cand; computeTruckPos(); break;
+        }
+      }
+    }
+
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x1d5a7c, roughness: 0.18, metalness: 0.4, transparent: true, opacity: 0.88
+    });
+    for (const poly of waterPolys) {
+      const shape = new THREE.Shape();
+      let cx = 0, cz = 0;
+      poly.forEach((p, idx) => {
+        cx += p.x; cz += p.z;
+        if (idx === 0) shape.moveTo(p.x, -p.z); else shape.lineTo(p.x, -p.z);
+      });
+      cx /= poly.length; cz /= poly.length;
+      const geo = new THREE.ShapeGeometry(shape); geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, waterMat);
+      mesh.receiveShadow = true;
+      osmGroup.add(mesh);
+      osmWaters.push({ mesh, cx, cz });
+    }
+
+    let idx = 0;
+    for (const bItem of data.buildings) {
+      const poly = bItem.poly;
+      let cx = 0, cz = 0;
+      for (const p of poly) { cx += p.x; cz += p.z; }
+      cx /= poly.length; cz /= poly.length;
+      const distHouse = Math.hypot(cx - HOUSE_POS.x, cz - HOUSE_POS.z);
+      if (distHouse < 16.5) continue;
+      if (Math.hypot(cx - TRUCK_POS.x, cz - TRUCK_POS.z) < 10.5) continue;
+
+      const shape = new THREE.Shape();
+      let maxR = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const px = poly[i].x - cx, pz = poly[i].z - cz;
+        maxR = Math.max(maxR, Math.hypot(px, pz));
+        if (i === 0) shape.moveTo(px, -pz); else shape.lineTo(px, -pz);
+      }
+
+      const h = bItem.h;
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: h + 3.2, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+
+      const isClose = distHouse < 44;
+      const baseMat = neighborWallMats[idx % neighborWallMats.length];
+      const wallMat = isClose ? baseMat.clone() : baseMat;
+      const mesh = new THREE.Mesh(geo, [sharedRoofMat, wallMat]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      osmGroup.add(mesh);
+
+      let roofMesh = null;
+      if (maxR < 13.0 && poly.length >= 4 && poly.length <= 12) {
+        const roofGeo = new THREE.BufferGeometry();
+        const verts = [];
+        const uvs = [];
+        const roofH = Math.min(2.6, Math.max(1.3, maxR * 0.34));
+        const overhang = 1.07;
+        for (let i = 0; i < poly.length - 1; i++) {
+          const a = poly[i], b = poly[i + 1];
+          const ax = (a.x - cx) * overhang, az = (a.z - cz) * overhang;
+          const bx = (b.x - cx) * overhang, bz = (b.z - cz) * overhang;
+          verts.push(ax, 0, az, 0, roofH, 0, bx, 0, bz);
+          uvs.push(ax * 0.25, az * 0.25, 0, roofH * 0.25, bx * 0.25, bz * 0.25);
+        }
+        roofGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+        roofGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+        roofGeo.computeVertexNormals();
+        roofMesh = new THREE.Mesh(roofGeo, sharedRoofMat);
+        roofMesh.castShadow = true;
+        roofMesh.receiveShadow = true;
+        osmGroup.add(roofMesh);
+      }
+
+      osmBuildings.push({
+        mesh, roofMesh, cx, cz, poly, height: h, maxR, distHouse,
+        wallMat, origColor: wallMat.color.clone(),
+        spreadable: false, ignited: false, spreadHotspots: [], minY: 0
+      });
+      idx++;
+    }
+
+    const candidates = osmBuildings
+      .filter(b => b.distHouse >= 16.5 && b.distHouse <= 48)
+      .sort((a, b) => {
+        const windScoreA = ((a.cx - HOUSE_POS.x) * WIND_DIR.x + (a.cz - HOUSE_POS.z) * WIND_DIR.z) * 0.38;
+        const windScoreB = ((b.cx - HOUSE_POS.x) * WIND_DIR.x + (b.cz - HOUSE_POS.z) * WIND_DIR.z) * 0.38;
+        return (a.distHouse - windScoreA) - (b.distHouse - windScoreB);
+      })
+      .slice(0, 3);
+
+    spreadBuildings.length = 0;
+    for (const b of candidates) {
+      b.spreadable = true;
+      spreadBuildings.push(b);
+    }
+
+    buildTreesAndPoles(waterPolys);
+  }
+
+  function repositionOsmObjects() {
+    for (const b of osmBuildings) {
+      let minY = Infinity;
+      for (const p of b.poly) {
+        const y = getTerrainHeight(p.x, p.z);
+        if (y < minY) minY = y;
+      }
+      b.minY = minY;
+      b.mesh.position.set(b.cx, minY - 3.2, b.cz);
+      if (b.roofMesh) b.roofMesh.position.set(b.cx, minY + b.height, b.cz);
+      for (const hs of b.spreadHotspots) {
+        hs.worldPos.set(hs.fixedX, minY + hs.localY, hs.fixedZ);
+      }
+    }
+    for (const w of osmWaters) w.mesh.position.y = getTerrainHeight(w.cx, w.cz) + 0.14;
+    for (const t of osmTrees) t.group.position.y = getTerrainHeight(t.x, t.z);
+  }
+
+  function buildTreesAndPoles(waterPolys = []) {
+    if (osmTrees.length > 0) return;
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3626, roughness: 0.95 });
+    const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x2c4e2e, roughness: 0.92 });
+    const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3b6036, roughness: 0.92 });
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.32, 2.7, 6);
+    const leafGeo = new THREE.ConeGeometry(2.0, 5.0, 7);
+
+    let seed = 2026;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    let placed = 0;
+    for (let i = 0; i < 200 && placed < 52; i++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = 22 + rand() * 94;
+      const x = HOUSE_POS.x + Math.cos(ang) * dist;
+      const z = HOUSE_POS.z + Math.sin(ang) * dist;
+      if (Math.hypot(x - TRUCK_POS.x, z - TRUCK_POS.z) < 10) continue;
+      if (waterPolys.some(p => pointInPoly(x, z, p))) continue;
+      if (osmBuildings.some(b => Math.hypot(b.cx - x, b.cz - z) < b.maxR + 3.5)) continue;
+
+      const g = new THREE.Group();
+      const s = 0.78 + rand() * 0.72;
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat); trunk.position.y = 1.35;
+      const leaf = new THREE.Mesh(leafGeo, placed % 2 === 0 ? leafMat1 : leafMat2);
+      leaf.position.y = 4.4; leaf.castShadow = true;
+      g.add(trunk, leaf);
+      g.scale.setScalar(s);
+      g.position.set(x, getTerrainHeight(x, z), z);
+      scene.add(g);
+      osmTrees.push({ group: g, x, z });
+      placed++;
+    }
+  }
+
+  // =========================================================
+  // 6. メイン火災住宅（ディテール強化：テクスチャ・軒・奥行き・生活感）
+  // =========================================================
+  const houseGroup = new THREE.Group();
+  scene.add(houseGroup);
+
+  const sidingTex = createSidingTextures();
+  const mainRoofTex = createRoofTextures();
+  const concreteTex = createConcreteTexture("#6e737a", 3, 1);
+  const asphaltTex = createConcreteTexture("#3c4046", 4, 4);
+  const fenceTex = createBlockFenceTexture();
+  const sootTex = createSootTexture();
+
+  const wallBaseColor = new THREE.Color(0xe6dacc);
+  const houseWallMat = new THREE.MeshStandardMaterial({
+    color: wallBaseColor.clone(), map: sidingTex.map, bumpMap: sidingTex.bump, bumpScale: 0.08, roughness: 0.86
+  });
+  const houseRoofMat = new THREE.MeshStandardMaterial({
+    map: mainRoofTex.map, bumpMap: mainRoofTex.bump, bumpScale: 0.14, roughness: 0.74
+  });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.55, metalness: 0.45 });
+  const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x453224, roughness: 0.85 });
+  const foundationMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.94 });
+  const interiorDarkMat = new THREE.MeshBasicMaterial({ color: 0x0b0806 });
+
+  const yardMesh = new THREE.Mesh(new THREE.BoxGeometry(22, 1.2, 19), new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.96 }));
+  yardMesh.position.set(0, -0.58, 0.8); yardMesh.receiveShadow = true; houseGroup.add(yardMesh);
+
+  const foundMesh = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.72, 8.6), foundationMat);
+  foundMesh.position.set(0, 0.36, 0); foundMesh.receiveShadow = true; foundMesh.castShadow = true; houseGroup.add(foundMesh);
+
+  const houseBody = new THREE.Mesh(new THREE.BoxGeometry(10.4, 6.2, 8.2), houseWallMat);
+  houseBody.position.set(0, 3.82, 0); houseBody.castShadow = true; houseBody.receiveShadow = true; houseGroup.add(houseBody);
+
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(10.62, 0.24, 8.42), woodDarkMat);
+  belt.position.set(0, 3.74, 0); houseGroup.add(belt);
+
+  const roofShape = new THREE.Shape();
+  roofShape.moveTo(-5.15, 0); roofShape.lineTo(5.15, 0); roofShape.lineTo(0, 2.75); roofShape.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 11.9, bevelEnabled: false });
+  roofGeo.translate(0, 0, -5.95); roofGeo.rotateY(Math.PI / 2);
+  const roofMesh = new THREE.Mesh(roofGeo, houseRoofMat);
+  roofMesh.position.set(0, 6.84, 0); roofMesh.castShadow = true; roofMesh.receiveShadow = true; houseGroup.add(roofMesh);
+
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(12.0, 0.24, 0.36), frameMat);
+  ridge.position.set(0, 9.62, 0); houseGroup.add(ridge);
+
+  for (const sz of [-5.1, 5.1]) {
+    const gutter = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 11.8, 8), frameMat);
+    gutter.rotation.z = Math.PI / 2; gutter.position.set(0, 6.78, sz); houseGroup.add(gutter);
+  }
+  for (const [px, pz] of [[-5.18, 4.15], [5.18, 4.15], [-5.18, -4.15], [5.18, -4.15]]) {
+    const dp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.5, 8), frameMat);
+    dp.position.set(px, 3.55, pz); houseGroup.add(dp);
+  }
+
+  const step = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.34, 1.45), foundationMat);
+  step.position.set(0, 0.17, 4.95); step.receiveShadow = true; houseGroup.add(step);
+  const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.26, 2.24, 0.18), woodDarkMat);
+  doorMesh.position.set(0, 1.82, 4.14); houseGroup.add(doorMesh);
+  const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.18, 1.65), houseRoofMat);
+  porchRoof.position.set(0, 3.22, 4.88); porchRoof.castShadow = true; houseGroup.add(porchRoof);
+  for (const sx of [-1.32, 1.32]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.95, 0.14), woodDarkMat);
+    post.position.set(sx, 1.72, 5.55); post.castShadow = true; houseGroup.add(post);
+  }
+  const postBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.24), new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.4 }));
+  postBox.position.set(-2.3, 1.45, 7.6); houseGroup.add(postBox);
+
+  const balFloor = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.2, 1.32), foundationMat);
+  balFloor.position.set(2.2, 3.86, 4.72); houseGroup.add(balFloor);
+  const balTop = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 0.14), frameMat);
+  balTop.position.set(2.2, 4.86, 5.34); houseGroup.add(balTop);
+  for (let bx = 0.0; bx <= 4.4; bx += 0.36) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.96, 0.05), frameMat);
+    bar.position.set(bx, 4.38, 5.34); houseGroup.add(bar);
+  }
+
+  const acMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.55 });
+  for (const [ax, az, ry] of [[5.58, -1.8, Math.PI / 2], [-5.58, 1.6, -Math.PI / 2]]) {
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.62, 0.34), acMat);
+    ac.position.set(ax, 0.45, az); ac.rotation.y = ry; ac.castShadow = true;
+    const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 12), frameMat);
+    fan.rotation.x = Math.PI / 2; fan.position.set(ax + (ax > 0 ? 0.17 : -0.17), 0.45, az);
+    fan.rotation.z = Math.PI / 2;
+    houseGroup.add(ac, fan);
+  }
+
+  const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, roughness: 0.94 });
+  const fenceL = new THREE.Mesh(new THREE.BoxGeometry(6.1, 1.28, 0.34), fenceMat);
+  fenceL.position.set(-5.7, 0.64, 7.6); fenceL.castShadow = true;
+  const fenceR = new THREE.Mesh(new THREE.BoxGeometry(6.1, 1.28, 0.34), fenceMat);
+  fenceR.position.set(5.7, 0.64, 7.6); fenceR.castShadow = true;
+  houseGroup.add(fenceL, fenceR);
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0x2f532c, roughness: 0.95 });
+  for (const [bx, bz] of [[-4.8, 6.2], [-3.7, 6.3], [4.6, 6.2], [5.8, 6.2], [6.8, 2.0]]) {
+    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), bushMat);
+    bush.scale.set(1.15, 0.85, 0.95); bush.position.set(bx, 0.55, bz); bush.castShadow = true;
+    houseGroup.add(bush);
+  }
+
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x767a7e, roughness: 0.9 });
+  const pole1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 10.6, 10), poleMat);
+  pole1.position.set(-10.2, 5.2, 8.8); pole1.castShadow = true;
+  const pole2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 10.6, 10), poleMat);
+  pole2.position.set(12.2, 5.2, 8.8); pole2.castShadow = true;
+  const arm1 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, 0.14), frameMat); arm1.position.set(-10.2, 9.6, 8.8);
+  const arm2 = arm1.clone(); arm2.position.x = 12.2;
+  houseGroup.add(pole1, pole2, arm1, arm2);
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x16191e });
+  for (const wz of [8.1, 8.8, 9.5]) {
+    const pts = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      pts.push(new THREE.Vector3(-10.2 + 22.4 * t, 9.65 - Math.sin(t * Math.PI) * 0.65, wz));
+    }
+    houseGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
+  }
+
+  const mainHotspotDefs = [
+    { name: "1階正面左窓", local: new THREE.Vector3(-3.0, 2.25, 4.12), size: [2.0, 1.45, 0.22], initTemp: 710, rotY: 0, normal: [0,0,1] },
+    { name: "玄関周辺",     local: new THREE.Vector3( 0.0, 2.02, 4.18), size: [1.45, 2.1, 0.22], initTemp: 490, rotY: 0, normal: [0,0,1] },
+    { name: "1階正面右窓", local: new THREE.Vector3( 3.1, 2.25, 4.12), size: [2.0, 1.45, 0.22], initTemp: 620, rotY: 0, normal: [0,0,1] },
+    { name: "2階正面右窓", local: new THREE.Vector3( 2.3, 5.38, 4.12), size: [2.5, 1.5,  0.22], initTemp: 760, rotY: 0, normal: [0,0,1] },
+    { name: "2階正面左窓", local: new THREE.Vector3(-2.8, 5.38, 4.12), size: [2.0, 1.42, 0.22], initTemp: 310, rotY: 0, normal: [0,0,1] },
+    { name: "1階東側窓",   local: new THREE.Vector3( 5.22, 2.35, 0.0), size: [2.2, 1.45, 0.22], initTemp: 430, rotY: Math.PI/2, normal: [1,0,0] },
+    { name: "1階裏面窓",   local: new THREE.Vector3(-1.6, 2.35, -4.12),size: [2.5, 1.5,  0.22], initTemp: 560, rotY: Math.PI, normal: [0,0,-1] },
+    { name: "屋根・小屋裏", local: new THREE.Vector3( 0.6, 8.2,  0.6), size: [2.6, 0.9,  2.2],  initTemp: 520, rotY: 0, normal: [0,1,0], isRoof: true },
+  ];
+
+  function createThermoSprite() {
+    const c = document.createElement("canvas"); c.width = 64; c.height = 64;
+    const ctx = c.getContext("2d");
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.4, "rgba(255,200,40,0.85)");
+    g.addColorStop(0.75, "rgba(255,50,10,0.45)");
+    g.addColorStop(1, "rgba(255,0,0,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+    const mat = new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(3.8, 3.8, 1);
+    sp.visible = false;
+    sp.renderOrder = 20;
+    scene.add(sp);
+    return sp;
+  }
+
+  const allHotspots = [];
+  mainHotspotDefs.forEach((d) => {
+    const wg = new THREE.Group();
+    wg.position.copy(d.local);
+    wg.rotation.y = d.rotY;
+
+    let glowMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0.72 });
+    let sootMat = null;
+
+    if (!d.isRoof) {
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(d.size[0], d.size[1]), interiorDarkMat);
+      back.position.z = 0.01;
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(d.size[0] * 0.94, d.size[1] * 0.92), glowMat);
+      glow.position.z = 0.04;
+      const fTop = new THREE.Mesh(new THREE.BoxGeometry(d.size[0] + 0.2, 0.14, 0.2), frameMat);
+      fTop.position.set(0, d.size[1] / 2 + 0.04, 0.05);
+      const fBot = new THREE.Mesh(new THREE.BoxGeometry(d.size[0] + 0.26, 0.12, 0.26), frameMat);
+      fBot.position.set(0, -d.size[1] / 2 - 0.03, 0.08);
+      const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, d.size[1] + 0.14, 0.2), frameMat);
+      fL.position.set(-d.size[0] / 2 - 0.04, 0, 0.05);
+      const fR = fL.clone(); fR.position.x = d.size[0] / 2 + 0.04;
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.06, d.size[1], 0.1), frameMat);
+      mullion.position.z = 0.08;
+      wg.add(back, glow, fTop, fBot, fL, fR, mullion);
+
+      sootMat = new THREE.MeshBasicMaterial({ map: sootTex, transparent: true, opacity: 0.25, depthWrite: false });
+      const soot = new THREE.Mesh(new THREE.PlaneGeometry(d.size[0] * 1.45, 2.2), sootMat);
+      soot.position.set(0, d.size[1] / 2 + 0.85, 0.09);
+      wg.add(soot);
+    }
+    houseGroup.add(wg);
+
+    allHotspots.push({
+      owner: "main",
+      ownerObj: null,
+      name: d.name,
+      local: d.local.clone(),
+      worldPos: new THREE.Vector3(),
+      initTemp: d.initTemp,
+      temp: d.initTemp,
+      fuel: 100,
+      wet: 0,
+      maxTempSeen: d.initTemp,
+      everIgnited: d.initTemp >= TEMP_IGNITE,
+      burning: d.initTemp >= TEMP_IGNITE,
+      safe: false,
+      windowMat: glowMat,
+      sootMat,
+      steamCooldown: 0,
+      waterHeatLossPending: 0,
+      wetGainPending: 0,
+      thermoSprite: createThermoSprite()
+    });
+  });
+
+  function setupNeighborHotspots() {
+    for (const b of spreadBuildings) {
+      if (b.spreadHotspots.length > 0) continue;
+      let bestP = { x: b.cx, z: b.cz }, bestD = Infinity;
+      for (const p of b.poly) {
+        const d = Math.hypot(p.x - HOUSE_POS.x, p.z - HOUSE_POS.z);
+        if (d < bestD) { bestD = d; bestP = p; }
+      }
+      const inVec = new THREE.Vector2(b.cx - bestP.x, b.cz - bestP.z).normalize();
+      const fx = bestP.x - inVec.x * 0.35;
+      const fz = bestP.z - inVec.y * 0.35;
+
+      for (const [label, fracY] of [["1階外壁", 0.38], ["2階軒下", 0.78]]) {
+        const hs = {
+          owner: "neighbor",
+          ownerObj: b,
+          name: `隣家・${label}`,
+          fixedX: fx, fixedZ: fz,
+          localY: b.height * fracY,
+          worldPos: new THREE.Vector3(fx, b.minY + b.height * fracY, fz),
+          initTemp: TEMP_AMBIENT,
+          temp: TEMP_AMBIENT,
+          fuel: 100,
+          wet: 0,
+          maxTempSeen: TEMP_AMBIENT,
+          everIgnited: false,
+          burning: false,
+          safe: true,
+          windowMat: null,
+          sootMat: null,
+          steamCooldown: 0,
+          waterHeatLossPending: 0,
+          wetGainPending: 0,
+          thermoSprite: createThermoSprite()
+        };
+        b.spreadHotspots.push(hs);
+        allHotspots.push(hs);
+      }
+    }
+    document.getElementById("spreadMaxText").textContent = spreadBuildings.length;
+  }
+
+  // =========================================================
+  // 7. 消防車（ポンプ車）3Dモデル
+  // =========================================================
+  const truckGroup = new THREE.Group();
+  scene.add(truckGroup);
+
+  const redPaint = new THREE.MeshStandardMaterial({ color: 0xc81c1c, roughness: 0.32, metalness: 0.38 });
+  const whitePaint = new THREE.MeshStandardMaterial({ color: 0xebeef2, roughness: 0.45 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.65, metalness: 0.4 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1a3556, roughness: 0.14, metalness: 0.72 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.9 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.55, 6.8), darkMetal);
+  chassis.position.set(0, 0.72, 0); chassis.castShadow = true; truckGroup.add(chassis);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.05, 2.45), redPaint);
+  cab.position.set(0, 2.0, 2.0); cab.castShadow = true; truckGroup.add(cab);
+  const windShield = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.92, 0.12), glassMat);
+  windShield.position.set(0, 2.38, 3.22); truckGroup.add(windShield);
+  const rearBody = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.95, 4.15), redPaint);
+  rearBody.position.set(0, 1.95, -1.3); rearBody.castShadow = true; truckGroup.add(rearBody);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 6.62), whitePaint);
+  stripe.position.set(0, 1.48, -0.05); truckGroup.add(stripe);
+
+  const shutterMat = new THREE.MeshStandardMaterial({ color: 0xb0bac5, roughness: 0.45, metalness: 0.6 });
+  for (const sx of [-1.29, 1.29]) {
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.15, 1.8), shutterMat);
+    sh.position.set(sx, 2.0, -1.1); truckGroup.add(sh);
+  }
+  const ladderMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.7 });
+  const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 4.0), ladderMat); l1.position.set(-0.38, 3.05, -1.3);
+  const l2 = l1.clone(); l2.position.x = 0.38; truckGroup.add(l1, l2);
+  for (let i = 0; i < 8; i++) {
+    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.06), ladderMat);
+    rung.position.set(0, 3.05, -3.0 + i * 0.48); truckGroup.add(rung);
+  }
+  for (const hx of [-0.88, 0.88]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.08), new THREE.MeshBasicMaterial({ color: 0xfff4c2 }));
+    hl.position.set(hx, 1.26, 3.25); truckGroup.add(hl);
+  }
+  const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.36, 16); wheelGeo.rotateZ(Math.PI / 2);
+  for (const [wx, wz] of [[-1.18, 2.15], [1.18, 2.15], [-1.18, -1.1], [1.18, -1.1], [-1.18, -2.35], [1.18, -2.35]]) {
+    const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(wx, 0.5, wz); w.castShadow = true; truckGroup.add(w);
+  }
+  const beaconMatL = new THREE.MeshBasicMaterial({ color: 0xff2222 });
+  const beaconMatR = new THREE.MeshBasicMaterial({ color: 0x550000 });
+  const beaconBar = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 0.36), darkMetal); beaconBar.position.set(0, 3.12, 2.25);
+  const beaconL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 12), beaconMatL); beaconL.position.set(-0.58, 3.25, 2.25);
+  const beaconR = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 12), beaconMatR); beaconR.position.set(0.58, 3.25, 2.25);
+  truckGroup.add(beaconBar, beaconL, beaconR);
+
+  const refillRing = new THREE.Mesh(
+    new THREE.RingGeometry(4.8, 5.4, 32),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+  );
+  refillRing.rotation.x = -Math.PI / 2; refillRing.position.set(0, 0.16, -0.5); truckGroup.add(refillRing);
+
+  const truckOutletLocal = new THREE.Vector3(1.32, 1.35, -1.3);
+  const truckOutletWorld = new THREE.Vector3();
+
+  function placeSiteObjectsOnTerrain() {
+    computeTruckPos();
+    siteBaseY = getRawTerrainHeight(HOUSE_POS.x, HOUSE_POS.z);
+    houseGroup.position.set(HOUSE_POS.x, siteBaseY, HOUSE_POS.z);
+    houseGroup.rotation.y = HOUSE_YAW;
+    houseGroup.updateMatrixWorld(true);
+    for (const h of allHotspots) {
+      if (h.owner === "main") h.worldPos.copy(h.local).applyMatrix4(houseGroup.matrixWorld);
+    }
+    const ty = getTerrainHeight(TRUCK_POS.x, TRUCK_POS.z);
+    truckGroup.position.set(TRUCK_POS.x, ty, TRUCK_POS.z);
+    truckGroup.rotation.y = HOUSE_YAW + 0.55;
+    truckGroup.updateMatrixWorld(true);
+    truckOutletWorld.copy(truckOutletLocal).applyMatrix4(truckGroup.matrixWorld);
+    sirenLight.position.set(TRUCK_POS.x, ty + 4.3, TRUCK_POS.z);
+    firePointLight.position.copy(new THREE.Vector3(0.4, 4.9, 3.5).applyMatrix4(houseGroup.matrixWorld));
+  }
+  placeSiteObjectsOnTerrain();
+
+  // =========================================================
+  // 8. ホース & 一人称ノズル & 予測アーク
+  // =========================================================
+  const hoseMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+  let hoseMesh = null;
+  function updateHoseGeometry(nozzleBackPos) {
+    const start = truckOutletWorld.clone();
+    const end = nozzleBackPos.clone();
+    const m1 = start.clone().lerp(end, 0.28); m1.y = getTerrainHeight(m1.x, m1.z) + 0.14;
+    const m2 = start.clone().lerp(end, 0.64); m2.y = getTerrainHeight(m2.x, m2.z) + 0.14;
+    const m3 = start.clone().lerp(end, 0.86); m3.y = Math.min(end.y - 0.35, getTerrainHeight(m3.x, m3.z) + 0.32);
+    const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([start, m1, m2, m3, end]), 18, 0.065, 6, false);
+    if (hoseMesh) { hoseMesh.geometry.dispose(); hoseMesh.geometry = geo; }
+    else { hoseMesh = new THREE.Mesh(geo, hoseMat); hoseMesh.castShadow = true; scene.add(hoseMesh); }
+  }
+
+  const nozzleGroup = new THREE.Group();
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 0.68, 12), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.75 }));
+  pipe.rotation.x = Math.PI / 2;
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.044, 0.18, 12), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4, metalness: 0.5 }));
+  tip.rotation.x = Math.PI / 2; tip.position.z = -0.38;
+  nozzleGroup.add(pipe, tip);
+  nozzleGroup.position.set(0.32, -0.28, -0.62);
+  camera.add(nozzleGroup);
+  scene.add(camera);
+  const nozzleTipLocal = new THREE.Vector3(0, 0, -0.48);
+  const nozzleTipWorld = new THREE.Vector3();
+
+  const arcPts = Array.from({ length: 16 }, () => new THREE.Vector3());
+  const arcGeo = new THREE.BufferGeometry().setFromPoints(arcPts);
+  const arcLine = new THREE.Line(arcGeo, new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.36 }));
+  scene.add(arcLine);
+
+  // =========================================================
+  // 9. パーティクルプール（炎・黒煙・白煙・水蒸気・水・火の粉）
+  // =========================================================
+  function createParticlePool(maxCount, additive, sizeScale) {
+    const positions = new Float32Array(maxCount * 3);
+    const colors = new Float32Array(maxCount * 3);
+    const sizes = new Float32Array(maxCount);
+    const alphas = new Float32Array(maxCount);
+    const velocities = new Float32Array(maxCount * 3);
+    const ages = new Float32Array(maxCount);
+    const lives = new Float32Array(maxCount);
+    const alive = new Uint8Array(maxCount);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: { uScale: { value: sizeScale } },
+      vertexShader: `attribute float aSize; attribute float aAlpha; attribute vec3 color;
+        varying vec3 vColor; varying float vAlpha; uniform float uScale;
+        void main(){ vColor=color; vAlpha=aAlpha; vec4 mv=modelViewMatrix*vec4(position,1.0);
+          gl_PointSize=clamp(aSize*uScale/max(1.0,-mv.z),1.0,190.0); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `varying vec3 vColor; varying float vAlpha;
+        void main(){ float d=length(gl_PointCoord-vec2(0.5)); if(d>0.5) discard;
+          float soft=pow(1.0-d*2.0,1.6); gl_FragColor=vec4(vColor,soft*vAlpha); }`
+    });
+    const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
+    let cursor = 0;
+    return {
+      maxCount, positions, colors, sizes, alphas, velocities, ages, lives, alive, geo,
+      spawn(x, y, z, vx, vy, vz, life, size, r, g, b, a = 1) {
+        const i = cursor; cursor = (cursor + 1) % maxCount;
+        alive[i] = 1; ages[i] = 0; lives[i] = life;
+        positions[i * 3] = x; positions[i * 3 + 1] = y; positions[i * 3 + 2] = z;
+        velocities[i * 3] = vx; velocities[i * 3 + 1] = vy; velocities[i * 3 + 2] = vz;
+        sizes[i] = size; colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b; alphas[i] = a;
+      },
+      clear() { alive.fill(0); alphas.fill(0); geo.attributes.aAlpha.needsUpdate = true; },
+      sync() {
+        geo.attributes.position.needsUpdate = true;
+        geo.attributes.color.needsUpdate = true;
+        geo.attributes.aSize.needsUpdate = true;
+        geo.attributes.aAlpha.needsUpdate = true;
+      }
+    };
+  }
+  const firePool  = createParticlePool(1100, true,  430);
+  const smokePool = createParticlePool(620,  false, 540);
+  const steamPool = createParticlePool(520,  false, 440);
+  const emberPool = createParticlePool(240,  true,  260);
+  const waterPool = createParticlePool(1100, false, 330);
+
+  // =========================================================
+  // 10. Web Audio API（効果音）
+  // =========================================================
+  let audioCtx = null, soundEnabled = true, sirenEnabled = false;
+  let noiseBuffer = null, waterGain = null, fireGain = null, sirenGain = null, sirenOsc = null, sirenPhase = 0;
+
+  function initAudio() {
+    if (audioCtx) { if (audioCtx.state === "suspended") audioCtx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    audioCtx = new AC();
+    noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+    const d = noiseBuffer.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    const ws = audioCtx.createBufferSource(); ws.buffer = noiseBuffer; ws.loop = true;
+    const wf = audioCtx.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = 1450; wf.Q.value = 0.65;
+    waterGain = audioCtx.createGain(); waterGain.gain.value = 0;
+    ws.connect(wf); wf.connect(waterGain); waterGain.connect(audioCtx.destination); ws.start();
+
+    const fs = audioCtx.createBufferSource(); fs.buffer = noiseBuffer; fs.loop = true;
+    const ff = audioCtx.createBiquadFilter(); ff.type = "lowpass"; ff.frequency.value = 250;
+    fireGain = audioCtx.createGain(); fireGain.gain.value = 0;
+    fs.connect(ff); ff.connect(fireGain); fireGain.connect(audioCtx.destination); fs.start();
+
+    sirenOsc = audioCtx.createOscillator(); sirenOsc.type = "triangle"; sirenOsc.frequency.value = 660;
+    sirenGain = audioCtx.createGain(); sirenGain.gain.value = 0;
+    sirenOsc.connect(sirenGain); sirenGain.connect(audioCtx.destination); sirenOsc.start();
+  }
+  function playSteamHiss(vol = 0.05) {
+    if (!audioCtx || !soundEnabled || !noiseBuffer) return;
+    const s = audioCtx.createBufferSource(); s.buffer = noiseBuffer;
+    const f = audioCtx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 2700;
+    const g = audioCtx.createGain(); g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.16);
+    s.connect(f); f.connect(g); g.connect(audioCtx.destination); s.start(); s.stop(audioCtx.currentTime + 0.18);
+  }
+  function playAlertBeep() {
+    if (!audioCtx || !soundEnabled) return;
+    [740, 520, 740].forEach((freq, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sawtooth"; o.frequency.value = freq;
+      const t = audioCtx.currentTime + i * 0.18;
+      g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.16);
+    });
+  }
+  function playSuccessChime() {
+    if (!audioCtx || !soundEnabled) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      const t = audioCtx.currentTime + i * 0.13;
+      g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.11, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.52);
+    });
+  }
+
+  // =========================================================
+  // 11. プレイヤー状態 & PC / スマホ操作
+  // =========================================================
+  const STATE = {
+    started: false, cleared: false, roaming: false,
+    elapsed: 0, waterLiters: TANK_MAX_LITERS, usedWaterLiters: 0,
+    refillCount: 0, wasRefilling: false,
+    spreadBuildingsIgnited: 0,
+    sprayMode: "jet",
+    firing: false, firingToggle: false, touchFiring: false,
+    thermoOn: false,
+    yaw: -0.62, pitch: 0.14,
+    pos: new THREE.Vector3(),
+    keys: {},
+    pointerLocked: false, dragging: false, lastMouseX: 0, lastMouseY: 0,
+    hitFlash: 0, hoseUpdateTimer: 0,
+    joyX: 0, joyY: 0,
+    joyTouchId: null, lookTouchId: null, lookLastX: 0, lookLastY: 0,
+    alertTimer: 0, alertText: ""
+  };
+
+  function showSpreadAlert(msg) {
+    STATE.alertText = msg;
+    STATE.alertTimer = 4.2;
+    const el = document.getElementById("spreadAlert");
+    el.textContent = msg; el.style.display = "block";
+    playAlertBeep();
+  }
+
+  function resetGame() {
+    STATE.cleared = false; STATE.roaming = false; STATE.elapsed = 0;
+    STATE.waterLiters = TANK_MAX_LITERS; STATE.usedWaterLiters = 0;
+    STATE.refillCount = 0; STATE.wasRefilling = false; STATE.spreadBuildingsIgnited = 0;
+    STATE.firing = false; STATE.firingToggle = false; STATE.touchFiring = false;
+    STATE.alertTimer = 0;
+    document.getElementById("spreadAlert").style.display = "none";
+    document.getElementById("touchHoldBtn").classList.remove("on");
+    document.getElementById("touchFireBtn").classList.remove("firing");
+
+    for (const h of allHotspots) {
+      h.temp = h.initTemp;
+      h.fuel = 100;
+      h.wet = 0;
+      h.maxTempSeen = h.initTemp;
+      h.everIgnited = h.owner === "main" && h.initTemp >= TEMP_IGNITE;
+      h.burning = h.everIgnited;
+      h.safe = !h.everIgnited;
+      h.waterHeatLossPending = 0;
+      h.wetGainPending = 0;
+      if (h.windowMat) h.windowMat.color.setHex(0xff5a1f);
+      if (h.sootMat) h.sootMat.opacity = 0.25;
+      h.thermoSprite.visible = false;
+    }
+    for (const b of spreadBuildings) {
+      b.ignited = false;
+      b.wallMat.color.copy(b.origColor);
+    }
+    houseWallMat.color.copy(wallBaseColor);
+    firePool.clear(); smokePool.clear(); steamPool.clear(); emberPool.clear(); waterPool.clear();
+
+    const startWorld = new THREE.Vector3(-4.2, 0, 18.2).applyMatrix4(houseGroup.matrixWorld);
+    STATE.pos.set(startWorld.x, getTerrainHeight(startWorld.x, startWorld.z) + 1.75, startWorld.z);
+    const lookT = new THREE.Vector3(0, 4.4, 1.0).applyMatrix4(houseGroup.matrixWorld);
+    const dir = lookT.sub(STATE.pos);
+    STATE.yaw = Math.atan2(-dir.x, -dir.z);
+    STATE.pitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
+    document.getElementById("clearOverlay").style.display = "none";
+  }
+
+  function resolveCollisions(pos) {
+    const dxW = pos.x - HOUSE_POS.x, dzW = pos.z - HOUSE_POS.z;
+    const dW = Math.hypot(dxW, dzW);
+    if (dW > PLAY_RADIUS) {
+      pos.x = HOUSE_POS.x + dxW * (PLAY_RADIUS / dW);
+      pos.z = HOUSE_POS.z + dzW * (PLAY_RADIUS / dW);
+    }
+    const rel = new THREE.Vector3(pos.x - HOUSE_POS.x, 0, pos.z - HOUSE_POS.z);
+    rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), -HOUSE_YAW);
+    const hx = 6.2, hz = 5.4;
+    if (Math.abs(rel.x) < hx && Math.abs(rel.z) < hz) {
+      if (hx - Math.abs(rel.x) < hz - Math.abs(rel.z)) rel.x = rel.x >= 0 ? hx : -hx;
+      else rel.z = rel.z >= 0 ? hz : -hz;
+      rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), HOUSE_YAW);
+      pos.x = HOUSE_POS.x + rel.x; pos.z = HOUSE_POS.z + rel.z;
+    }
+    const tx = pos.x - TRUCK_POS.x, tz = pos.z - TRUCK_POS.z;
+    const td = Math.hypot(tx, tz);
+    if (td < 3.6 && td > 0.001) {
+      pos.x = TRUCK_POS.x + tx * (3.6 / td); pos.z = TRUCK_POS.z + tz * (3.6 / td);
+    }
+  }
+
+  // キーボード／マウス
+  window.addEventListener("keydown", (e) => {
+    STATE.keys[e.code] = true;
+    if (e.code === "Space" && STATE.started && !STATE.cleared) { e.preventDefault(); STATE.firing = true; }
+    if (e.code === "KeyQ" || e.code === "KeyE") toggleSprayMode();
+    if (e.code === "KeyM") toggleMapLayer();
+    if (e.code === "KeyT") toggleThermo();
+  });
+  window.addEventListener("keyup", (e) => {
+    STATE.keys[e.code] = false;
+    if (e.code === "Space") STATE.firing = false;
+  });
+  window.addEventListener("wheel", (e) => { if (STATE.started && Math.abs(e.deltaY) > 6) toggleSprayMode(); }, { passive: true });
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (!STATE.started) return;
+    initAudio();
+    if (STATE.pointerLocked) {
+      if (e.button === 0) STATE.firing = true;
+      if (e.button === 2) toggleSprayMode();
+    } else {
+      STATE.dragging = true; STATE.lastMouseX = e.clientX; STATE.lastMouseY = e.clientY;
+      if (e.button === 2) STATE.firing = true;
+    }
+  });
+  window.addEventListener("mouseup", (e) => {
+    STATE.dragging = false;
+    if (e.button === 0 && STATE.pointerLocked) STATE.firing = false;
+    if (e.button === 2) STATE.firing = false;
+  });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("mousemove", (e) => {
+    if (!STATE.started) return;
+    if (STATE.pointerLocked) {
+      STATE.yaw -= e.movementX * 0.0024;
+      STATE.pitch -= e.movementY * 0.0024;
+    } else if (STATE.dragging) {
+      STATE.yaw -= (e.clientX - STATE.lastMouseX) * 0.0042;
+      STATE.pitch -= (e.clientY - STATE.lastMouseY) * 0.0042;
+      STATE.lastMouseX = e.clientX; STATE.lastMouseY = e.clientY;
+    }
+    STATE.pitch = Math.max(-1.05, Math.min(1.15, STATE.pitch));
+  });
+
+  // スマホ用マルチタッチ（ジョイスティック＆スワイプ視点）
+  const joyZone = document.getElementById("joyZone");
+  const joyKnob = document.getElementById("joyKnob");
+  const JOY_MAX = 42;
+  function updateJoyFromTouch(t) {
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+    let dx = t.clientX - cx, dy = t.clientY - cy;
+    const len = Math.hypot(dx, dy);
+    if (len > JOY_MAX) { dx = dx / len * JOY_MAX; dy = dy / len * JOY_MAX; }
+    joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    STATE.joyX = dx / JOY_MAX;
+    STATE.joyY = dy / JOY_MAX;
+  }
+  joyZone.addEventListener("touchstart", (e) => {
+    if (!STATE.started) return;
+    e.preventDefault(); initAudio();
+    if (STATE.joyTouchId === null && e.changedTouches.length > 0) {
+      STATE.joyTouchId = e.changedTouches[0].identifier;
+      updateJoyFromTouch(e.changedTouches[0]);
+    }
+  }, { passive: false });
+  joyZone.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === STATE.joyTouchId) updateJoyFromTouch(t);
+  }, { passive: false });
+  function endJoy(e) {
+    for (const t of e.changedTouches) {
+      if (t.identifier === STATE.joyTouchId) {
+        STATE.joyTouchId = null; STATE.joyX = 0; STATE.joyY = 0;
+        joyKnob.style.transform = "translate(-50%, -50%)";
+      }
+    }
+  }
+  joyZone.addEventListener("touchend", endJoy);
+  joyZone.addEventListener("touchcancel", endJoy);
+
+  canvas.addEventListener("touchstart", (e) => {
+    if (!STATE.started) return;
+    e.preventDefault(); initAudio();
+    for (const t of e.changedTouches) {
+      if (STATE.lookTouchId === null && t.identifier !== STATE.joyTouchId) {
+        STATE.lookTouchId = t.identifier;
+        STATE.lookLastX = t.clientX; STATE.lookLastY = t.clientY;
+      }
+    }
+  }, { passive: false });
+  canvas.addEventListener("touchmove", (e) => {
+    if (!STATE.started) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === STATE.lookTouchId) {
+        const dx = t.clientX - STATE.lookLastX;
+        const dy = t.clientY - STATE.lookLastY;
+        STATE.lookLastX = t.clientX; STATE.lookLastY = t.clientY;
+        STATE.yaw -= dx * 0.0055;
+        STATE.pitch = Math.max(-1.05, Math.min(1.15, STATE.pitch - dy * 0.005));
+      }
+    }
+  }, { passive: false });
+  function endLook(e) {
+    for (const t of e.changedTouches) if (t.identifier === STATE.lookTouchId) STATE.lookTouchId = null;
+  }
+  canvas.addEventListener("touchend", endLook);
+  canvas.addEventListener("touchcancel", endLook);
+
+  // タッチ放水ボタン
+  const touchFireBtn = document.getElementById("touchFireBtn");
+  const setTouchFire = (on) => { STATE.touchFiring = on; touchFireBtn.classList.toggle("firing", on || STATE.firingToggle); };
+  touchFireBtn.addEventListener("touchstart", (e) => { e.preventDefault(); initAudio(); setTouchFire(true); }, { passive: false });
+  touchFireBtn.addEventListener("touchend", (e) => { e.preventDefault(); setTouchFire(false); }, { passive: false });
+  touchFireBtn.addEventListener("touchcancel", () => setTouchFire(false));
+  touchFireBtn.addEventListener("mousedown", () => { initAudio(); setTouchFire(true); });
+  window.addEventListener("mouseup", () => { if (STATE.touchFiring) setTouchFire(false); });
+
+  document.getElementById("touchHoldBtn").addEventListener("click", (e) => {
+    initAudio(); STATE.firingToggle = !STATE.firingToggle;
+    e.currentTarget.classList.toggle("on", STATE.firingToggle);
+    touchFireBtn.classList.toggle("firing", STATE.firingToggle || STATE.touchFiring);
+  });
+  document.getElementById("touchModeSwitchBtn").addEventListener("click", toggleSprayMode);
+
+  // UIボタン類
+  document.addEventListener("pointerlockchange", () => {
+    STATE.pointerLocked = document.pointerLockElement === canvas;
+    document.getElementById("lockHint").style.display = STATE.pointerLocked ? "block" : "none";
+    document.getElementById("lockBtn").classList.toggle("active", STATE.pointerLocked);
+    if (!STATE.pointerLocked) STATE.firing = false;
+  });
+  function requestLock() {
+    if (document.body.classList.contains("touch-mode")) return;
+    try { canvas.requestPointerLock && canvas.requestPointerLock(); } catch {}
+  }
+
+  function toggleSprayMode() {
+    STATE.sprayMode = STATE.sprayMode === "jet" ? "spray" : "jet";
+    const badge = document.getElementById("modeBadge");
+    badge.textContent = STATE.sprayMode === "jet" ? "棒状" : "噴霧";
+    badge.classList.toggle("spray", STATE.sprayMode === "spray");
+    document.getElementById("touchModeSwitchBtn").textContent = STATE.sprayMode === "jet" ? "棒状⇄噴霧" : "噴霧⇄棒状";
+  }
+  function toggleMapLayer() {
+    activeMapMode = activeMapMode === "photo" ? "std" : "photo";
+    terrainMat.map = activeMapMode === "photo" ? photoTex : stdMapTex;
+    terrainMat.needsUpdate = true;
+  }
+  function toggleThermo() {
+    STATE.thermoOn = !STATE.thermoOn;
+    document.getElementById("thermoBtn").classList.toggle("thermo-on", STATE.thermoOn);
+    document.getElementById("thermoBadge").style.display = STATE.thermoOn ? "block" : "none";
+    scene.fog.color.copy(STATE.thermoOn ? thermoFogColor : normalFogColor);
+    hemiLight.intensity = STATE.thermoOn ? 0.24 : 0.94;
+    sunLight.intensity = STATE.thermoOn ? 0.12 : 1.32;
+    terrainMat.color.setHex(STATE.thermoOn ? 0x1e3564 : 0xffffff);
+  }
+
+  document.getElementById("mapToggleBtn").addEventListener("click", toggleMapLayer);
+  document.getElementById("thermoBtn").addEventListener("click", toggleThermo);
+  document.getElementById("soundBtn").addEventListener("click", (e) => {
+    soundEnabled = !soundEnabled; e.currentTarget.textContent = soundEnabled ? "音:ON" : "音:OFF"; e.currentTarget.classList.toggle("active", soundEnabled);
+  });
+  document.getElementById("sirenBtn").addEventListener("click", (e) => {
+    initAudio(); sirenEnabled = !sirenEnabled; e.currentTarget.classList.toggle("active", sirenEnabled);
+  });
+  document.getElementById("touchModeBtn").addEventListener("click", () => {
+    document.body.classList.toggle("touch-mode");
+  });
+  document.getElementById("lockBtn").addEventListener("click", () => {
+    if (STATE.pointerLocked) document.exitPointerLock(); else requestLock();
+  });
+
+  document.getElementById("startBtn").addEventListener("click", () => {
+    if (!loadProgress.ready) return;
+    initAudio();
+    STATE.started = true;
+    document.getElementById("startOverlay").style.display = "none";
+    document.getElementById("crosshair").style.display = "block";
+    resetGame();
+    requestLock();
+  });
+  document.getElementById("retryBtn").addEventListener("click", () => { initAudio(); resetGame(); requestLock(); });
+  document.getElementById("roamBtn").addEventListener("click", () => {
+    STATE.roaming = true; document.getElementById("clearOverlay").style.display = "none";
+  });
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // =========================================================
+  // 12. リアル火災・延焼・消火シミュレーション
+  // =========================================================
+  const GRAVITY = 13.5;
+  const _tmpVec = new THREE.Vector3(), _forward = new THREE.Vector3(), _right = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+
+  function updateFireAndParticles(dt, now) {
+    const isFiringNow = STATE.started && !STATE.cleared && (STATE.firing || STATE.firingToggle || STATE.touchFiring) && STATE.waterLiters > 1;
+    const isJet = STATE.sprayMode === "jet";
+    nozzleTipWorld.copy(nozzleTipLocal).applyMatrix4(nozzleGroup.matrixWorld);
+    camera.getWorldDirection(_forward).normalize();
+
+    if (STATE.started && !STATE.cleared) {
+      arcLine.visible = true;
+      const spd = isJet ? 29.0 : 18.0;
+      const ap = arcGeo.attributes.position;
+      for (let i = 0; i < 16; i++) {
+        const t = i * 0.085;
+        ap.setXYZ(i,
+          nozzleTipWorld.x + _forward.x * spd * t,
+          nozzleTipWorld.y + _forward.y * spd * t - 0.5 * GRAVITY * t * t,
+          nozzleTipWorld.z + _forward.z * spd * t
+        );
+      }
+      ap.needsUpdate = true;
+    } else arcLine.visible = false;
+
+    if (isFiringNow) {
+      const flowLps = isJet ? 18.0 : 22.0;
+      STATE.waterLiters = Math.max(0, STATE.waterLiters - flowLps * dt);
+      STATE.usedWaterLiters += flowLps * dt;
+      const emitCount = isJet ? 15 : 22;
+      const speed = isJet ? 29.0 : 18.0;
+      const spread = isJet ? 0.032 : 0.17;
+      for (let i = 0; i < emitCount; i++) {
+        const dx = _forward.x + (Math.random() - 0.5) * spread;
+        const dy = _forward.y + (Math.random() - 0.5) * spread;
+        const dz = _forward.z + (Math.random() - 0.5) * spread;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        const s = speed * (0.9 + Math.random() * 0.18);
+        waterPool.spawn(
+          nozzleTipWorld.x, nozzleTipWorld.y, nozzleTipWorld.z,
+          (dx / len) * s, (dy / len) * s, (dz / len) * s,
+          1.35 + Math.random() * 0.25,
+          isJet ? (0.46 + Math.random() * 0.26) : (0.68 + Math.random() * 0.45),
+          0.74, 0.91, 1.0, isJet ? 0.8 : 0.48
+        );
+      }
+      nozzleGroup.position.z = -0.59 + Math.sin(now * 60) * 0.008;
+    } else nozzleGroup.position.z = -0.62;
+
+    const distTruck = Math.hypot(STATE.pos.x - TRUCK_POS.x, STATE.pos.z - TRUCK_POS.z);
+    const refilling = distTruck < 5.8 && STATE.waterLiters < TANK_MAX_LITERS && STATE.started && !STATE.cleared;
+    if (refilling) {
+      STATE.waterLiters = Math.min(TANK_MAX_LITERS, STATE.waterLiters + 380 * dt);
+      if (!STATE.wasRefilling) STATE.refillCount++;
+    }
+    STATE.wasRefilling = refilling;
+    document.getElementById("refillBanner").style.display = refilling ? "block" : "none";
+
+    // 水粒子＆ヒット集計（FPS非依存）
+    for (const h of allHotspots) { h.waterHeatLossPending = 0; h.wetGainPending = 0; }
+    let hitAny = false;
+    for (let i = 0; i < waterPool.maxCount; i++) {
+      if (!waterPool.alive[i]) continue;
+      waterPool.ages[i] += dt;
+      if (waterPool.ages[i] >= waterPool.lives[i]) { waterPool.alive[i] = 0; waterPool.alphas[i] = 0; continue; }
+      const p3 = i * 3;
+      waterPool.velocities[p3 + 1] -= GRAVITY * dt;
+      const nx = waterPool.positions[p3] + waterPool.velocities[p3] * dt;
+      const ny = waterPool.positions[p3 + 1] + waterPool.velocities[p3 + 1] * dt;
+      const nz = waterPool.positions[p3 + 2] + waterPool.velocities[p3 + 2] * dt;
+      waterPool.positions[p3] = nx; waterPool.positions[p3 + 1] = ny; waterPool.positions[p3 + 2] = nz;
+
+      let hit = false;
+      for (let k = 0; k < allHotspots.length; k++) {
+        const h = allHotspots[k];
+        const d2 = (nx - h.worldPos.x) ** 2 + (ny - h.worldPos.y) ** 2 + (nz - h.worldPos.z) ** 2;
+        const rCore = isJet ? 1.55 : 2.95;
+        const rOuter = isJet ? 2.45 : 3.95;
+        if (d2 < rOuter * rOuter) {
+          const eff = d2 < rCore * rCore ? 1.0 : 0.42;
+          h.waterHeatLossPending += eff;
+          h.wetGainPending += eff * (isJet ? 0.65 : 1.35);
+          if (h.temp > TEMP_SAFE || h.everIgnited) hitAny = true;
+          hit = true;
+          if (h.temp > 120 && Math.random() < 0.36) {
+            steamPool.spawn(
+              nx, ny, nz,
+              WIND_DIR.x * 1.4 + (Math.random() - 0.5) * 2.0,
+              1.6 + Math.random() * 2.3,
+              WIND_DIR.z * 1.4 + (Math.random() - 0.5) * 2.0,
+              1.2 + Math.random() * 0.9,
+              1.9 + Math.random() * 2.2,
+              0.92, 0.96, 1.0, 0.56
+            );
+          }
+          break;
+        }
+      }
+      if (hit || ny < getTerrainHeight(nx, nz)) { waterPool.alive[i] = 0; waterPool.alphas[i] = 0; }
+      else {
+        const lr = waterPool.ages[i] / waterPool.lives[i];
+        waterPool.alphas[i] = (isJet ? 0.78 : 0.46) * (1 - lr * lr);
+      }
+    }
+    waterPool.sync();
+
+    let mainHeatSum = 0;
+    let totalExcessTemp = 0;
+    let needCoolCount = 0;
+    let burningMainSum = 0;
+    let burningSpreadCount = 0;
+    let spreadLightPosSum = new THREE.Vector3();
+    let spreadLightWt = 0;
+
+    for (let i = 0; i < allHotspots.length; i++) {
+      const h = allHotspots[i];
+      h.steamCooldown = Math.max(0, h.steamCooldown - dt);
+
+      if (h.waterHeatLossPending > 0) {
+        const hitNorm = Math.min(1.0, h.waterHeatLossPending / (isJet ? 3.5 : 4.2));
+        const coolRate = (isJet ? 105 : 64) * hitNorm;
+        const wetRate = (isJet ? 18 : 34) * Math.min(1.0, h.wetGainPending / 3.0);
+        h.temp = Math.max(TEMP_AMBIENT, h.temp - coolRate * dt);
+        h.wet = Math.min(100, h.wet + wetRate * dt);
+        if (h.temp > 180 && h.steamCooldown <= 0) {
+          h.steamCooldown = 0.16;
+          playSteamHiss(Math.min(0.07, 0.025 + hitNorm * 0.04));
+        }
+      }
+
+      if (STATE.started && !STATE.cleared) {
+        const evap = h.temp > 100 ? (1.6 + (h.temp - 100) * 0.022) : 0.35;
+        h.wet = Math.max(0, h.wet - evap * dt);
+
+        if (h.temp >= TEMP_IGNITE && h.fuel > 0) {
+          h.burning = true;
+          if (!h.everIgnited) {
+            h.everIgnited = true;
+            if (h.owner === "neighbor" && h.ownerObj && !h.ownerObj.ignited) {
+              h.ownerObj.ignited = true;
+              STATE.spreadBuildingsIgnited++;
+              showSpreadAlert("🔥 警告：隣の建物に延焼しました！");
+            }
+          }
+          h.safe = false;
+          const wetDamp = Math.max(0.18, 1 - h.wet / 115);
+          const heatRise = (18 + (h.temp - TEMP_IGNITE) * 0.038) * wetDamp;
+          h.temp = Math.min(900, h.temp + heatRise * dt);
+          h.fuel = Math.max(5, h.fuel - 0.16 * dt);
+        } else {
+          h.burning = false;
+          if (h.everIgnited && h.temp > 175 && h.wet < 25) {
+            h.temp = Math.min(900, h.temp + 10.5 * dt);
+          } else {
+            const passiveCool = h.temp > 200 ? (2.2 + h.wet * 0.08) : (4.5 + h.wet * 0.12);
+            h.temp = Math.max(TEMP_AMBIENT, h.temp - passiveCool * dt);
+          }
+        }
+      }
+
+      if (h.temp > h.maxTempSeen) h.maxTempSeen = h.temp;
+      if (h.everIgnited && h.temp <= TEMP_SAFE) h.safe = true;
+      if (h.everIgnited && !h.safe) needCoolCount++;
+
+      const excess = Math.max(0, h.temp - TEMP_AMBIENT);
+      if (h.owner === "main") {
+        mainHeatSum += excess;
+        if (h.burning) burningMainSum++;
+      } else if (h.burning) {
+        burningSpreadCount++;
+        spreadLightPosSum.addScaledVector(h.worldPos, h.temp);
+        spreadLightWt += h.temp;
+      }
+      if (h.everIgnited && !h.safe) totalExcessTemp += Math.max(0, h.temp - TEMP_SAFE);
+
+      // 延焼計算（上昇気流＋風向き＋隣家への飛び火）
+      if (STATE.started && !STATE.cleared && h.burning && h.temp > 340) {
+        const powerFactor = (h.temp - 300) / 600;
+        for (let j = 0; j < allHotspots.length; j++) {
+          if (i === j) continue;
+          const o = allHotspots[j];
+          const dx = o.worldPos.x - h.worldPos.x;
+          const dy = o.worldPos.y - h.worldPos.y;
+          const dz = o.worldPos.z - h.worldPos.z;
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist < 0.1 || dist > 38) continue;
+
+          const updraft = dy > 1.2 ? 2.45 : (dy < -1.2 ? 0.45 : 1.0);
+          const windDot = (dx * WIND_DIR.x + dz * WIND_DIR.z) / dist;
+          const windMul = Math.max(0.45, 1.0 + windDot * 0.95);
+          const maxR = o.owner === "neighbor" && h.owner === "main" ? 36 : 9.5;
+          if (dist > maxR) continue;
+          const wetProtect = Math.max(0.12, 1 - o.wet / 100);
+          const distMul = o.owner === "neighbor" && h.owner === "main"
+            ? (1.0 - dist / (maxR + 8)) * 0.44
+            : Math.max(0, 1.0 - dist / maxR);
+          o.temp = Math.min(900, o.temp + 24 * powerFactor * distMul * updraft * windMul * wetProtect * dt);
+        }
+      }
+
+      const k = Math.max(0, Math.min(1, (h.temp - 120) / 700));
+      if (h.windowMat) {
+        if (h.temp <= TEMP_SAFE) h.windowMat.opacity = 0.0;
+        else {
+          const flick = 0.86 + Math.sin(now * 16 + i * 2.1) * 0.14;
+          h.windowMat.opacity = 0.25 + k * 0.72;
+          if (h.burning) h.windowMat.color.setRGB(1.0 * flick, 0.22 + k * 0.5 * flick, 0.04);
+          else h.windowMat.color.setRGB(0.65 * k, 0.12 * k, 0.02);
+        }
+      }
+      if (h.sootMat) {
+        const sc = Math.min(0.92, (h.maxTempSeen - 120) / 680);
+        h.sootMat.opacity = Math.max(0.18, sc);
+      }
+
+      if (STATE.thermoOn && (h.temp > 65 || h.everIgnited)) {
+        h.thermoSprite.visible = true;
+        h.thermoSprite.position.copy(h.worldPos);
+        const tk = Math.min(1, Math.max(0, (h.temp - 60) / 650));
+        const sc = 2.6 + tk * 3.8;
+        h.thermoSprite.scale.set(sc, sc, 1);
+        h.thermoSprite.material.color.setRGB(1.0, tk * 0.9, Math.max(0, (tk - 0.65) * 2.8));
+      } else {
+        h.thermoSprite.visible = false;
+      }
+
+      if (h.burning) {
+        const cnt = (0.35 + k * 1.4) > Math.random() ? (k > 0.6 ? 2 : 1) : 0;
+        for (let c = 0; c < cnt; c++) {
+          firePool.spawn(
+            h.worldPos.x + (Math.random() - 0.5) * 1.5,
+            h.worldPos.y + (Math.random() - 0.5) * 0.6,
+            h.worldPos.z + (Math.random() - 0.5) * 1.1,
+            WIND_DIR.x * 1.6 + (Math.random() - 0.5) * 0.8,
+            2.1 + k * 3.6 + Math.random() * 1.4,
+            WIND_DIR.z * 1.6 + (Math.random() - 0.5) * 0.8,
+            0.42 + Math.random() * 0.5,
+            (1.6 + k * 3.2) * (0.8 + Math.random() * 0.45),
+            1.0, 0.35 + Math.random() * 0.42, 0.05, 0.92
+          );
+        }
+        if (Math.random() < 0.32 + k * 0.55) {
+          smokePool.spawn(
+            h.worldPos.x + (Math.random() - 0.5) * 1.7,
+            h.worldPos.y + 1.0 + Math.random() * 0.8,
+            h.worldPos.z + (Math.random() - 0.5) * 1.3,
+            WIND_DIR.x * WIND_SPEED * 0.9 + (Math.random() - 0.5) * 1.0,
+            2.3 + k * 2.2 + Math.random(),
+            WIND_DIR.z * WIND_SPEED * 0.9 + (Math.random() - 0.5) * 1.0,
+            2.8 + Math.random() * 2.2,
+            2.8 + k * 4.8,
+            0.14, 0.14, 0.16, 0.52
+          );
+        }
+        if (k > 0.45 && Math.random() < 0.25) {
+          emberPool.spawn(
+            h.worldPos.x + (Math.random() - 0.5) * 1.4,
+            h.worldPos.y + 1.2,
+            h.worldPos.z + (Math.random() - 0.5) * 1.4,
+            WIND_DIR.x * (4.5 + Math.random() * 4.2),
+            2.6 + Math.random() * 2.5,
+            WIND_DIR.z * (4.5 + Math.random() * 4.2),
+            1.6 + Math.random() * 1.3,
+            0.42 + Math.random() * 0.25,
+            1.0, 0.55 + Math.random() * 0.3, 0.12, 0.95
+          );
+        }
+      } else if (h.everIgnited && h.temp > TEMP_SAFE + 5) {
+        if (Math.random() < 0.28) {
+          steamPool.spawn(
+            h.worldPos.x + (Math.random() - 0.5) * 1.2,
+            h.worldPos.y + 0.5,
+            h.worldPos.z + (Math.random() - 0.5) * 1.2,
+            WIND_DIR.x * 1.6, 1.4 + Math.random() * 1.1, WIND_DIR.z * 1.6,
+            1.8 + Math.random(), 1.8 + Math.random() * 1.6,
+            0.78, 0.8, 0.84, 0.38
+          );
+        }
+      }
+    }
+
+    const maxMainSaw = allHotspots.filter(h => h.owner === "main").reduce((s, h) => s + h.maxTempSeen, 0) / 8;
+    houseWallMat.color.copy(wallBaseColor).multiplyScalar(1.0 - Math.min(0.45, Math.max(0, (maxMainSaw - 150) / 1400)));
+    for (const b of spreadBuildings) {
+      if (b.spreadHotspots.length === 0) continue;
+      const peak = Math.max(...b.spreadHotspots.map(h => h.maxTempSeen));
+      const curPeak = Math.max(...b.spreadHotspots.map(h => h.temp));
+      if (peak > 220) b.wallMat.color.copy(b.origColor).multiplyScalar(1.0 - Math.min(0.5, (peak - 200) / 1200));
+      else if (curPeak > 110) b.wallMat.color.copy(b.origColor).lerp(new THREE.Color(0xff9966), 0.18);
+    }
+
+    const mainRatio = Math.min(1, mainHeatSum / (8 * 680));
+    firePointLight.intensity = mainRatio > 0.01 ? (1.5 + mainRatio * 6.0) * (0.86 + Math.sin(now * 21) * 0.14) : 0;
+    if (spreadLightWt > 0) {
+      spreadPointLight.position.copy(spreadLightPosSum.multiplyScalar(1 / spreadLightWt));
+      spreadPointLight.intensity = Math.min(5.0, burningSpreadCount * 2.2);
+    } else spreadPointLight.intensity = 0;
+
+    const fl = Math.sin(now * 10.5) > 0;
+    beaconMatL.color.setHex(fl ? 0xff2626 : 0x440606);
+    beaconMatR.color.setHex(fl ? 0x440606 : 0xff2626);
+    sirenLight.intensity = STATE.thermoOn ? 0.3 : (fl ? 2.4 : 0.7);
+
+    updateGenericPool(firePool, dt, -1.6, 0.96, "fire");
+    updateGenericPool(smokePool, dt, -0.45, 0.97, "smoke");
+    updateGenericPool(steamPool, dt, -0.7, 0.95, "steam");
+    updateGenericPool(emberPool, dt, 0.8, 0.985, "ember");
+
+    let nearestTarget = null, bestAng = 0.22;
+    for (const h of allHotspots) {
+      if (!h.everIgnited && h.temp < 85) continue;
+      _tmpVec.subVectors(h.worldPos, camera.position);
+      const dist = _tmpVec.length();
+      if (dist > 48) continue;
+      const ang = Math.acos(Math.max(-1, Math.min(1, _tmpVec.normalize().dot(_forward))));
+      if (ang < bestAng) { bestAng = ang; nearestTarget = h; }
+    }
+    const ti = document.getElementById("targetInfo");
+    if (STATE.started && !STATE.cleared && nearestTarget) {
+      const stateLabel = nearestTarget.burning ? "燃焼中" : (nearestTarget.temp > TEMP_SAFE ? "要冷却/再燃注意" : "鎮火済");
+      ti.textContent = `${nearestTarget.name}｜${Math.round(nearestTarget.temp)}℃（${stateLabel}）`;
+      ti.style.color = nearestTarget.burning ? "#fca5a5" : (nearestTarget.temp > TEMP_SAFE ? "#fde68a" : "#6ee7b7");
+      ti.style.display = "block";
+    } else ti.style.display = "none";
+
+    STATE.hitFlash = hitAny ? 0.12 : Math.max(0, STATE.hitFlash - dt);
+    document.getElementById("crosshair").classList.toggle("hit", STATE.hitFlash > 0);
+    document.getElementById("hitRing").classList.toggle("show", STATE.hitFlash > 0);
+
+    if (STATE.alertTimer > 0) {
+      STATE.alertTimer -= dt;
+      if (STATE.alertTimer <= 0) document.getElementById("spreadAlert").style.display = "none";
+    }
+
+    if (audioCtx && soundEnabled) {
+      waterGain.gain.setTargetAtTime(isFiringNow ? (isJet ? 0.13 : 0.17) : 0, audioCtx.currentTime, 0.04);
+      fireGain.gain.setTargetAtTime(Math.min(0.18, (mainRatio + burningSpreadCount * 0.25) * 0.22), audioCtx.currentTime, 0.08);
+      if (sirenEnabled) {
+        sirenPhase += dt * 1.4;
+        sirenOsc.frequency.value = 640 + Math.sin(sirenPhase * Math.PI * 2) * 190;
+        sirenGain.gain.setTargetAtTime(0.022, audioCtx.currentTime, 0.1);
+      } else sirenGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+    } else if (audioCtx) {
+      waterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.04);
+      fireGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.04);
+      sirenGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.04);
+    }
+
+    const totalInitExcess = allHotspots.filter(h => h.everIgnited).reduce((s, h) => s + Math.max(300, h.initTemp - TEMP_SAFE), 0) || 1;
+    const progress = needCoolCount === 0 ? 100 : Math.max(0, Math.min(99, Math.round((1 - totalExcessTemp / totalInitExcess) * 100)));
+    document.getElementById("progressText").textContent = `${progress}%`;
+    document.getElementById("progressBar").style.width = `${progress}%`;
+    document.getElementById("activeHotspots").textContent = needCoolCount;
+    document.getElementById("fireBar").style.width = `${Math.min(100, Math.round(mainRatio * 100))}%`;
+    document.getElementById("waterText").textContent = `${Math.round(STATE.waterLiters)} L`;
+    document.getElementById("waterBar").style.width = `${Math.round((STATE.waterLiters / TANK_MAX_LITERS) * 100)}%`;
+    document.getElementById("spreadCountText").textContent = STATE.spreadBuildingsIgnited;
+
+    const mm = String(Math.floor(STATE.elapsed / 60)).padStart(2, "0");
+    const ss = String(Math.floor(STATE.elapsed % 60)).padStart(2, "0");
+    document.getElementById("timerText").textContent = `${mm}:${ss}`;
+
+    if (STATE.started && !STATE.cleared && needCoolCount === 0) {
+      STATE.cleared = true; STATE.firing = false; STATE.firingToggle = false; STATE.touchFiring = false;
+      if (STATE.pointerLocked) document.exitPointerLock();
+      playSuccessChime();
+      document.getElementById("resTime").textContent = `${mm}:${ss}`;
+      document.getElementById("resWater").textContent = `${Math.round(STATE.usedWaterLiters)} L`;
+      document.getElementById("resSpread").textContent = `${STATE.spreadBuildingsIgnited} 棟`;
+      document.getElementById("resRefills").textContent = `${STATE.refillCount} 回`;
+      const rank = (STATE.spreadBuildingsIgnited === 0 && STATE.elapsed < 150) ? "S"
+        : (STATE.spreadBuildingsIgnited === 0 ? "A" : (STATE.elapsed < 220 ? "B" : "C"));
+      document.getElementById("rankText").textContent = rank;
+      document.getElementById("clearOverlay").style.display = "flex";
+    }
+  }
+
+  function updateGenericPool(pool, dt, gravityY, drag, kind) {
+    for (let i = 0; i < pool.maxCount; i++) {
+      if (!pool.alive[i]) continue;
+      pool.ages[i] += dt;
+      if (pool.ages[i] >= pool.lives[i]) { pool.alive[i] = 0; pool.alphas[i] = 0; continue; }
+      const p3 = i * 3, t = pool.ages[i] / pool.lives[i];
+      pool.velocities[p3] *= drag;
+      pool.velocities[p3 + 1] -= gravityY * dt;
+      pool.velocities[p3 + 2] *= drag;
+      pool.positions[p3] += pool.velocities[p3] * dt;
+      pool.positions[p3 + 1] += pool.velocities[p3 + 1] * dt;
+      pool.positions[p3 + 2] += pool.velocities[p3 + 2] * dt;
+      if (kind === "fire") {
+        pool.colors[p3] = 1.0; pool.colors[p3 + 1] = Math.max(0.08, 0.72 * (1 - t)); pool.colors[p3 + 2] = Math.max(0.02, 0.25 * (1 - t * 2));
+        pool.alphas[i] = (1 - t) * 0.92; pool.sizes[i] *= (1 - dt * 0.45);
+      } else if (kind === "ember") {
+        pool.alphas[i] = 1 - t;
+      } else {
+        pool.alphas[i] = Math.sin((1 - t) * Math.PI * 0.5) * (kind === "smoke" ? 0.5 : 0.42);
+        pool.sizes[i] *= (1 + dt * 0.52);
+      }
+    }
+    pool.sync();
+  }
+
+  // =========================================================
+  // 13. ミニマップ（延焼状態＆隣家リスク表示）
+  // =========================================================
+  function drawMinimap() {
+    const w = minimapCanvas.width, h = minimapCanvas.height;
+    const src = activeMapMode === "photo" ? photoCanvas : stdMapCanvas;
+    const scale = w / 165;
+    mctx.fillStyle = "#182030"; mctx.fillRect(0, 0, w, h);
+    mctx.drawImage(src, w / 2 + (tileOriginWorldX - HOUSE_POS.x) * scale, h / 2 + (tileOriginWorldZ - HOUSE_POS.z) * scale, TERRAIN_SIZE * scale, TERRAIN_SIZE * scale);
+    mctx.fillStyle = "rgba(8,14,26,0.22)"; mctx.fillRect(0, 0, w, h);
+
+    const toM = (wx, wz) => ({ x: w / 2 + (wx - HOUSE_POS.x) * scale, y: h / 2 + (wz - HOUSE_POS.z) * scale });
+
+    for (const b of spreadBuildings) {
+      const p = toM(b.cx, b.cz);
+      const burning = b.spreadHotspots.some(hs => hs.burning);
+      const hot = b.spreadHotspots.some(hs => hs.temp > 120);
+      mctx.fillStyle = burning ? "rgba(255,40,40,0.75)" : (hot ? "rgba(251,191,36,0.65)" : "rgba(148,163,184,0.35)");
+      mctx.strokeStyle = burning ? "#fff" : "#facc15";
+      mctx.lineWidth = 1.2;
+      mctx.beginPath(); mctx.arc(p.x, p.y, 4.8, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
+    }
+
+    const hp = toM(HOUSE_POS.x, HOUSE_POS.z);
+    mctx.save(); mctx.translate(hp.x, hp.y); mctx.rotate(-HOUSE_YAW);
+    mctx.fillStyle = "rgba(255,110,40,0.6)"; mctx.strokeStyle = "#fff"; mctx.lineWidth = 1.3;
+    mctx.fillRect(-5.5 * scale, -4.4 * scale, 11 * scale, 8.8 * scale);
+    mctx.strokeRect(-5.5 * scale, -4.4 * scale, 11 * scale, 8.8 * scale);
+    mctx.restore();
+
+    for (const hs of allHotspots) {
+      if (hs.temp <= TEMP_SAFE) continue;
+      const p = toM(hs.worldPos.x, hs.worldPos.z);
+      mctx.fillStyle = hs.burning ? "#ff2a2a" : "#fde047";
+      mctx.beginPath(); mctx.arc(p.x, p.y, hs.burning ? 3.2 : 2.1, 0, Math.PI * 2); mctx.fill();
+    }
+
+    const tp = toM(TRUCK_POS.x, TRUCK_POS.z);
+    mctx.fillStyle = "#ef4444"; mctx.strokeStyle = "#7dd3fc"; mctx.lineWidth = 1.8;
+    mctx.beginPath(); mctx.arc(tp.x, tp.y, 5, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
+
+    const pp = toM(STATE.pos.x, STATE.pos.z);
+    mctx.save(); mctx.translate(pp.x, pp.y); mctx.rotate(-STATE.yaw);
+    mctx.fillStyle = "#38bdf8"; mctx.strokeStyle = "#fff"; mctx.lineWidth = 1.2;
+    mctx.beginPath(); mctx.moveTo(0, -6.5); mctx.lineTo(4.5, 4.5); mctx.lineTo(0, 1.8); mctx.lineTo(-4.5, 4.5); mctx.closePath();
+    mctx.fill(); mctx.stroke(); mctx.restore();
+
+    mctx.fillStyle = "#fff"; mctx.font = "bold 10px sans-serif"; mctx.fillText("N", w - 14, 13);
+  }
+
+  // =========================================================
+  // 14. メインループ
+  // =========================================================
+  let lastTime = performance.now();
+  function animate(tNow) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, Math.max(0.001, (tNow - lastTime) / 1000));
+    lastTime = tNow;
+    const now = tNow / 1000;
+
+    if (!STATE.started) {
+      const ang = now * 0.14, dist = 35;
+      const cx = HOUSE_POS.x + Math.cos(ang) * dist, cz = HOUSE_POS.z + Math.sin(ang) * dist;
+      camera.position.set(cx, getTerrainHeight(cx, cz) + 12.8, cz);
+      camera.lookAt(HOUSE_POS.x, siteBaseY + 4.4, HOUSE_POS.z);
+      nozzleGroup.visible = false; arcLine.visible = false;
+    } else {
+      nozzleGroup.visible = true;
+      if (!STATE.cleared) STATE.elapsed += dt;
+
+      const kbMoveX = (STATE.keys["KeyD"] || STATE.keys["ArrowRight"] ? 1 : 0) - (STATE.keys["KeyA"] || STATE.keys["ArrowLeft"] ? 1 : 0);
+      const kbMoveY = (STATE.keys["KeyW"] || STATE.keys["ArrowUp"] ? 1 : 0) - (STATE.keys["KeyS"] || STATE.keys["ArrowDown"] ? 1 : 0);
+      const inX = kbMoveX + STATE.joyX;
+      const inF = kbMoveY - STATE.joyY;
+      const mag = Math.min(1, Math.hypot(inX, inF));
+      const run = (STATE.keys["ShiftLeft"] || STATE.keys["ShiftRight"] || Math.hypot(STATE.joyX, STATE.joyY) > 0.85);
+      const speed = run ? 11.2 : 6.4;
+
+      if (mag > 0.05) {
+        _forward.set(-Math.sin(STATE.yaw), 0, -Math.cos(STATE.yaw)).normalize();
+        _right.crossVectors(_forward, _up).normalize();
+        _tmpVec.set(0, 0, 0).addScaledVector(_right, inX).addScaledVector(_forward, inF).normalize().multiplyScalar(speed * mag * dt);
+        STATE.pos.x += _tmpVec.x; STATE.pos.z += _tmpVec.z;
+        resolveCollisions(STATE.pos);
+      }
+
+      const groundY = getTerrainHeight(STATE.pos.x, STATE.pos.z);
+      STATE.pos.y += ((groundY + 1.75) - STATE.pos.y) * Math.min(1, dt * 14);
+      camera.position.copy(STATE.pos);
+      camera.rotation.order = "YXZ";
+      camera.rotation.y = STATE.yaw; camera.rotation.x = STATE.pitch; camera.rotation.z = 0;
+
+      STATE.hoseUpdateTimer += dt;
+      if (STATE.hoseUpdateTimer >= 0.04) {
+        STATE.hoseUpdateTimer = 0;
+        updateHoseGeometry(new THREE.Vector3(0.32, -0.34, -0.25).applyMatrix4(camera.matrixWorld));
+      }
+    }
+
+    updateFireAndParticles(dt, now);
+    drawMinimap();
+    renderer.render(scene, camera);
+  }
+
+  // =========================================================
+  // 15. 起動シーケンス（全データ読込完了までロード待機）
+  // =========================================================
+  async function boot() {
+    updateLoadUI();
+    rebuildTerrainGeometry();
+    resetGame();
+    requestAnimationFrame(animate);
+
+    await Promise.all([loadAllDem(), loadAllMapTiles(), loadOsmEnvironment()]);
+    setupNeighborHotspots();
+    rebuildTerrainGeometry();
+    resetGame();
+    markAllReady();
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
